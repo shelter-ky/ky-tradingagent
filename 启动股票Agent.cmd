@@ -1,15 +1,12 @@
 @echo off
 setlocal
-cd /d "%~dp0"
+cd /d "%~dp0" || exit /b 1
 set "PYTHONUTF8=1"
-if not exist ".venv\Scripts\python.exe" (
-    python -m venv .venv
-    if errorlevel 1 goto failed
-)
-if not exist ".venv\ky-v001-ready" (
-    ".venv\Scripts\python.exe" -m pip install -e .
-    if errorlevel 1 goto failed
-    type nul > ".venv\ky-v001-ready"
+call ensure_env.cmd || goto failed
+if /i "%~1"=="--check" (
+    ".venv\Scripts\python.exe" -m cli.main --help
+    if errorlevel 1 exit /b 1
+    exit /b 0
 )
 ".venv\Scripts\python.exe" -m cli.main --ticker TQQQ
 if errorlevel 1 goto failed

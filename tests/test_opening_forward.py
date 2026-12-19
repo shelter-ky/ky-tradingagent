@@ -1,4 +1,4 @@
-"""Offline tests using generated prices and fictional account fixtures."""
+"""Offline tests using generated prices and fictitious accounts."""
 from concurrent.futures import ThreadPoolExecutor
 
 import pandas as pd
@@ -130,7 +130,7 @@ def test_sizing_requires_sellable_synchronized_snapshot_and_limits(tmp_path):
         max_stop_scenario_loss_fraction=0.2,
         min_cash_weight=0.05,
         slippage_bps=0,
-        fee_per_order=5,
+        fee_per_order=1,
     )
     assert e.step()["sizing"]["status"] == "NEEDS_INPUT"
     size = e.step(portfolio=book_snapshot(), limits=limits)["sizing"]
@@ -163,8 +163,8 @@ def test_forward_prices_costs_concurrency_and_restart(tmp_path):
     book.settle(STRATEGY, "TQQQ", prices, START.normalize() + pd.Timedelta(hours=16))
     (row,) = ForwardBook(tmp_path / "book.sqlite3").recent(STRATEGY, "TQQQ")
     assert row["qty"] == 35 and row["fill"] == 100
-    assert row["after15_result"] == dict(avoided=70, missed=0, fees=5, net=65)
-    assert row["closing_result"] == dict(avoided=0, missed=70, fees=5, net=-75)
+    assert row["after15_result"] == dict(avoided=70, missed=0, fees=1, net=69)
+    assert row["closing_result"] == dict(avoided=0, missed=70, fees=1, net=-71)
 
 
 def test_trend_dedup_rebuy_cost_and_independent_missing_mark(tmp_path):
@@ -193,7 +193,7 @@ def test_trend_dedup_rebuy_cost_and_independent_missing_mark(tmp_path):
     close = START.normalize() + pd.Timedelta(hours=16)
     book.settle(r["strategy_id"], "TQQQ", prices.drop(prices.index[20]), close)
     (row,) = book.recent(r["strategy_id"], "TQQQ")
-    assert row["closing_result"] == dict(avoided=0, missed=69, fees=10, net=-79)
+    assert row["closing_result"] == dict(avoided=0, missed=69, fees=2, net=-71)
     assert "after15_result" not in row
     book.settle(r["strategy_id"], "TQQQ", prices, close)
     assert book.recent(r["strategy_id"], "TQQQ")[0]["after15_result"] == row["closing_result"]
@@ -218,7 +218,24 @@ def test_early_close_and_late_signal_never_fill_overnight(tmp_path):
     )
     (row,) = book.recent("minute-trend-v1", "QQQ")
     assert (
-        row["short_horizon"] and "after15_result" not in row and row["closing_result"]["net"] == -5
+        row["short_horizon"] and "after15_result" not in row and row["closing_result"]["net"] == -1
     )
     book.record({**r, "ticker": "TQQQ", "generated_at": at.replace(minute=59).isoformat()})
     assert book.recent("minute-trend-v1", "TQQQ")[0]["gap"]
+
+
+def test_forward_book_preserves_original_fee_on_migration(tmp_path):
+    book, engine, _ = setup(tmp_path)
+    report = engine.step()
+    book.record(report)
+    with book.transaction() as db:
+        db.execute("ALTER TABLE sales DROP COLUMN order_fee")
+    upgraded = ForwardBook(book.path)
+    newer = {**report, "strategy_id": "new-fee"}
+    upgraded.record(newer)
+    prices = bars(n=390, slope=0)
+    for strategy, fee in [(STRATEGY, 5), ("new-fee", 1)]:
+        upgraded.settle(strategy, "TQQQ", prices, START.replace(hour=16))
+        (row,) = upgraded.recent(strategy, "TQQQ")
+        assert row["closing_result"]["fees"] == fee
+        assert row["closing_result"]["net"] == -fee

@@ -8,6 +8,7 @@ import pytest
 @pytest.fixture
 def signal_file(tmp_path, monkeypatch):
     path=Path(__file__).resolve().parents[1]/"量化交易台"/"serve.py"
+    monkeypatch.syspath_prepend(str(path.parent))
     spec=importlib.util.spec_from_file_location("quant_terminal_server",path)
     module=importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

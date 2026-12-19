@@ -1,7 +1,7 @@
-# Modified for KY TradingAgent 0.0.2 (2026-11-28).
+# Modified for KY TradingAgent 0.0.3 (2026-12-19).
 """TradingAgents: multi-agent LLM financial trading framework."""
 
-__version__ = "0.0.2"
+__version__ = "0.0.3"
 
 from dotenv import find_dotenv, load_dotenv
 

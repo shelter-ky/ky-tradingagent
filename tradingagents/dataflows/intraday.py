@@ -143,12 +143,12 @@ def snapshot_from_bars(ticker, frame, now):
     return snapshot
 
 
-def fetch_regular_bars(ticker, *, period="1d"):
+def fetch_market_bars(ticker, *, period, prepost):
     symbol = normalize_symbol(ticker)
     if not is_us_equity(symbol):
         raise IntradayDataError("盘中模式当前只支持美股／美股 ETF 普通代码")
     obj = yf.Ticker(symbol)
-    frame = obj.history(period=period, interval="1m", prepost=False, actions=False,
+    frame = obj.history(period=period, interval="1m", prepost=prepost, actions=False,
                         auto_adjust=False, back_adjust=False, repair=False,
                         keepna=True, timeout=10)
     meta = obj.history_metadata
@@ -157,6 +157,10 @@ def fetch_regular_bars(ticker, *, period="1d"):
             or meta.get("instrumentType") not in {"EQUITY", "ETF"}):
         raise IntradayDataError("无法核实代码、USD 币种及美股品种身份")
     return frame
+
+
+def fetch_regular_bars(ticker, *, period="1d"):
+    return fetch_market_bars(ticker, period=period, prepost=False)
 
 
 def fetch_snapshot(ticker, *, clock=utc_now):

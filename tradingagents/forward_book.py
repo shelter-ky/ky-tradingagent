@@ -37,9 +37,14 @@ class ForwardBook:
                 id INTEGER PRIMARY KEY, strategy TEXT, ticker TEXT, day TEXT, signal TEXT,
                 bar_end TEXT, previous REAL, target REAL, earliest TEXT, buy_signal TEXT,
                 fill REAL, qty INTEGER, buy_price REAL, after15 REAL, closing REAL,
+                order_fee REAL NOT NULL DEFAULT 5,
                 gap TEXT, done INTEGER NOT NULL DEFAULT 0, UNIQUE(strategy,ticker,signal))""")
             if "done" not in {r["name"] for r in db.execute("PRAGMA table_info(sales)")}:
                 db.execute("ALTER TABLE sales ADD COLUMN done INTEGER NOT NULL DEFAULT 0")
+
+            # Existing events were created at $5 per order. Old writers also use the default.
+            if "order_fee" not in {r["name"] for r in db.execute("PRAGMA table_info(sales)")}:
+                db.execute("ALTER TABLE sales ADD COLUMN order_fee REAL NOT NULL DEFAULT 5")
 
     @contextmanager
     def transaction(self):
@@ -116,8 +121,8 @@ class ForwardBook:
                 eligible = next_open(at)
                 gap = "信号后当日没有完整成交分钟" if eligible >= session_close(day) else None
                 db.execute(
-                    """INSERT INTO sales(strategy,ticker,day,signal,bar_end,previous,target,earliest,gap)
-                           VALUES(?,?,?,?,?,?,?,?,?)""",
+                    """INSERT INTO sales(strategy,ticker,day,signal,bar_end,previous,target,earliest,gap,order_fee)
+                           VALUES(?,?,?,?,?,?,?,?,?,?)""",
                     (
                         *key,
                         stamp(at),
@@ -126,6 +131,7 @@ class ForwardBook:
                         target,
                         stamp(eligible),
                         gap,
+                        ORDER_FEE,
                     ),
                 )
             if action == "WATCH_LONG":
@@ -187,8 +193,8 @@ class ForwardBook:
                     qty = row["qty"]
                     if qty is None:
                         qty = math.floor(
-                            (REFERENCE_CAPITAL - ORDER_FEE) * row["previous"] / fill
-                        ) - math.floor((REFERENCE_CAPITAL - ORDER_FEE) * row["target"] / fill)
+                            (REFERENCE_CAPITAL - row["order_fee"]) * row["previous"] / fill
+                        ) - math.floor((REFERENCE_CAPITAL - row["order_fee"]) * row["target"] / fill)
                     buy = row["buy_price"]
                     if row["buy_signal"] and next_open(row["buy_signal"]) < close and buy is None:
                         buy = price(next_open(row["buy_signal"]), "Open")
@@ -246,7 +252,7 @@ class ForwardBook:
                 if exit_price is None:
                     continue
                 gross = row["qty"] * (row["fill"] - exit_price)
-                fee = ORDER_FEE * (2 if buyback else 1)
+                fee = row["order_fee"] * (2 if buyback else 1)
                 item[name + "_result"] = dict(
                     avoided=max(gross, 0), missed=max(-gross, 0), fees=fee, net=gross - fee
                 )

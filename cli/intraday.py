@@ -26,7 +26,7 @@ from tradingagents.dataflows.intraday import fetch_regular_bars, aware_utc
 from tradingagents.default_config import DEFAULT_CONFIG
 from tradingagents.forward_book import ForwardBook
 from tradingagents.opening import OpeningEngine
-from tradingagents.opening_rule import STRATEGY
+from tradingagents.opening_rule import ORDER_FEE, STRATEGY
 
 
 def choose_mode(mode=None):
@@ -96,8 +96,8 @@ def run_intraday(*, flags=None, portfolio=None, portfolio_path=None, risk_limits
     directory = Path(config["results_dir"]) / safe_ticker_component(ticker) / strategy / (utc_now().strftime("%Y%m%d_%H%M%S_") + uuid4().hex[:8])
     directory.mkdir(parents=True, exist_ok=False)
     console.print("09:35 分批规则按美东交易日运行，初始参考目标为满仓。无需模型。" if strategy=="opening0935"
-                  else "盘中分钟趋势：仅新行情触发模型审查。",markup=False)
-    console.print("行情可能延迟。前向模拟每次独立参考 7,000 美元，每单 5 美元，Ctrl+C 停止。",markup=False)
+                  else "分钟趋势覆盖盘前、常规盘和盘后。夜盘标明行情可用性，模型在常规盘审查买卖条件。",markup=False)
+    console.print(f"行情可能延迟。前向模拟每次独立参考 7,000 美元，每单 {ORDER_FEE} 美元，Ctrl+C 停止。",markup=False)
     console.print(f"报告目录：{directory}", markup=False)
     result = None
     try:

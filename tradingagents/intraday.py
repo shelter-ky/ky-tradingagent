@@ -15,7 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from tradingagents.dataflows.intraday import (
     MAX_BAR_AGE_SECONDS, IntradayDataError, aware_utc, fetch_snapshot, freshness_error, market_session, utc_now,
 )
-from tradingagents.dataflows.vendors.yahoo.sessions import session_close
+from tradingagents.dataflows.vendors.yahoo.sessions import market_clock, session_close
+from tradingagents.dataflows.extended_hours import EXTENDED, LABELS, extended_quotes, yahoo_extended_bars
 from tradingagents.extended_context import context_lines, fetch_context, unavailable
 from tradingagents.instruments import resolve_instrument_profile
 from tradingagents.intraday_analysis import analysis_lines, compare_symbol, describe_alignment, read_symbol
@@ -78,11 +79,14 @@ def model_reviewer(config):
 
 
 class IntradayEngine:
-    def __init__(self, ticker, config, *, fetch=fetch_snapshot, clock=utc_now, review=None, premarket_fetch=None):
+    def __init__(self, ticker, config, *, fetch=fetch_snapshot, clock=utc_now, review=None, premarket_fetch=None,
+                 extended_fetch=None):
         self.profile = resolve_instrument_profile(ticker, config=config)
         self.ticker = self.profile.ticker
         self.config, self.fetch, self.clock = config, fetch, clock
         self.review = review
+        self._extended_fetch = extended_fetch if extended_fetch is not None else (
+            yahoo_extended_bars if fetch is fetch_snapshot else None)
         self._premarket_fetch = premarket_fetch if premarket_fetch is not None else (
             fetch_context if fetch is fetch_snapshot else None)
         self._premarket_context = None
@@ -129,11 +133,33 @@ class IntradayEngine:
             result["analysis"]["sell_impact"] = sell_impact(snaps, self._sell_start)
         self._previous_action = result["action"]
 
+    def _observe_extended(self, result, hours):
+        session = hours["session"]
+        label = LABELS[session]
+        if session not in EXTENDED:
+            result["reason"] = ("美东 03:50 夜盘结束，04:00 开始盘前观察。" if session == "BREAK"
+                                else "当前休市，等待下一个已排期的交易时段。")
+            return
+        if self._extended_fetch is None:
+            result["reason"] = f"当前行情源尚未接入{label}。"
+            return
+        period = next(window for window in hours["windows"] if window["session"] == session)
+        symbols = list(dict.fromkeys([self.ticker, self.profile.research_proxy or self.ticker]))
+        try:
+            frames = {symbol: self._extended_fetch(symbol, session) for symbol in symbols}
+            quotes, expiry = extended_quotes(frames, period, self.clock())
+            result.update(status="OBSERVATION", snapshots=quotes, valid_until=expiry,
+                          reason=f"显示{label}已完成的分钟收盘价。买卖条件和仓位只在常规盘评估。")
+        except Exception as exc:
+            reason = str(exc) if isinstance(exc, IntradayDataError) else "本次行情请求失败"
+            result.update(status="UNAVAILABLE", reason=f"{label}行情暂缺：{reason}。")
+
     def step(self, *, portfolio=None, limits=None):
         now = aware_utc(self.clock())
+        hours = market_clock(now)
         result = {
             "version": "intraday-v1", "ticker": self.ticker, "generated_at": now.isoformat(),
-            "session": market_session(now), "action": "WAIT", "status": "WAITING",
+            "session": hours["session"], "market_hours": hours, "action": "WAIT", "status": "WAITING",
             "reason": "等待数据", "snapshots": [], "model_status": "NOT_CALLED",
             "sizing": sizing_status(portfolio, limits), "limitations": list(LIMITATIONS),
             "instrument_profile": self.profile.to_dict(), "valid_until": None,
@@ -141,8 +167,14 @@ class IntradayEngine:
         if self.profile.daily_reset:
             result["limitations"].append("TQQQ 每日 3 倍目标不保证多日 3 倍收益；止损也不能消除跳空风险。")
         if result["session"] != "REGULAR":
-            result["reason"] = "当前不在美股常规交易时段，等待开盘；不调用模型或把上次收盘价当作盘中价。"
             self.reset_observations()
+            self._observe_extended(result, hours)
+            completed = aware_utc(self.clock())
+            latest = market_clock(completed)
+            if (hours["session"], hours["trade_date"]) != (latest["session"], latest["trade_date"]):
+                result.update(session=latest["session"], market_hours=latest, status="WAITING", snapshots=[],
+                              valid_until=None, reason="已切换交易时段，等待新时段行情。")
+            result["generated_at"] = completed.isoformat()
             return result
         try:
             proxy = self.profile.research_proxy
@@ -229,14 +261,17 @@ def render_report(result, now=None, *, compact=False):
     """Re-evaluate expiry for display too, including an idle refresh countdown."""
     now = aware_utc(now if now is not None else utc_now())
     action = result["action"]
+    session = result.get("session")
+    hours = result.get("market_hours")
+    current_session = market_clock(now)["session"] if hours else market_session(now)
     expired = (result.get("valid_until") is not None
-               and (now >= aware_utc(result["valid_until"]) or market_session(now) != "REGULAR"))
+               and (now >= aware_utc(result["valid_until"]) or current_session != session))
     if expired:
         action = "WAIT"
     lines = [f"# {result['ticker']} 盘中分析与实时决策（分钟观察）", "",
-             f"**当前：{ACTION_LABELS[action]}**", "",
+             f"**当前：{LABELS[session] + '行情观察' if result['status'] == 'OBSERVATION' and not expired else ACTION_LABELS[action]}**", "",
              f"更新时间（北京时间）：{now.tz_convert('Asia/Shanghai').strftime('%Y-%m-%d %H:%M:%S')}",
-             f"行情来源：Yahoo Finance；可能延迟；常规交易时段 / 完整 1 分钟线。",
+             f"报告时段（美东）：{LABELS.get(session, '未知')}。行情来源：Yahoo Finance，分钟行情可能延迟。",
              f"本轮状态：{result['status']}；模型：{result['model_status']}", "",
              "行情已过期或收盘，等待下一轮；旧信号已停止展示。" if expired else result["reason"], ""]
     analysis = result.get("analysis") if result["status"] == "READY" and not expired else None
@@ -246,7 +281,7 @@ def render_report(result, now=None, *, compact=False):
         if action == "WATCH_RISK" and analysis.get("sell_impact"):
             lines.extend(sell_lines(analysis["sell_impact"], compact))
         lines.extend(analysis_lines(analysis, action=result["action"], rule=result["rule_action"], compact=compact))
-    for s in result["snapshots"]:
+    for s in ([] if expired and session in EXTENDED else result["snapshots"]):
         age = max(0, (now - aware_utc(s["bar_end"])).total_seconds())
         stamp = aware_utc(s["bar_end"]).tz_convert("America/New_York").strftime("%H:%M:%S")
         lines.append(f"- {s['ticker']}：完整分钟线收盘 {s['price']:.4f}；美东结束时间 {stamp}；数据距今 {age:.0f} 秒。")

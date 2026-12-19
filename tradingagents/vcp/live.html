@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VCP 盘中扫描</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f4;color:#173c35;font:15px/1.6 "Microsoft YaHei",system-ui,sans-serif}main{max-width:1270px;margin:auto;padding:28px 22px}h1,h2,p{margin:0 0 8px}h1{font-size:34px}h2{font-size:19px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:2px solid #168367;padding-bottom:14px}button{border:1px solid #a6bfb5;border-radius:6px;background:white;color:#235b4b;padding:8px 16px;cursor:pointer;font:inherit}section,details{background:white;border:1px solid #d5e3dc;border-radius:10px;padding:16px 18px;margin:14px 0}.scroll{overflow:auto}table{width:100%;border-collapse:collapse}td,th{padding:8px 10px;border-bottom:1px solid #e2ebe6;text-align:left;white-space:nowrap}th{font-size:13px;color:#50685f;background:#f6f8f7}.muted,small{color:#50685f}.on{font-weight:700;color:#007752}#error{color:#983f2b}#status{font-size:20px;font-weight:700}summary{cursor:pointer}#notice{margin-top:4px}button:disabled{opacity:.5} @media(max-width:650px){main{padding:15px 9px}header{align-items:flex-start}h1{font-size:24px}td,th{padding:6px}}
+</style><main><header><div><h1>VCP 盘中扫描</h1><p>纳斯达克科技股与 SPY 持仓 · 美股常规盘每 5 分钟</p><a href="http://127.0.0.1:58964/#vcp">进入交易台看自选股 K 线与买单草稿 ↗</a></div><button id="switch" disabled>连接中</button></header>
+<section aria-live="polite"><div id="status">正在读取本机扫描器</div><p id="clock"></p><p id="coverage"></p><p id="error"></p></section>
+<section><h2>价格与量能</h2><p class="muted">累计量比对照此前 20 个完整交易日均量。预计量比按历史同时段成交进度推算。</p><div class="scroll"><table><thead><tr><th>代码</th><th>状态</th><th>5分钟收盘</th><th>枢轴</th><th>距枢轴</th><th>累计量比</th><th>预计量比</th><th>参考天数</th><th>行情时间（美东）</th></tr></thead><tbody id="quotes"></tbody></table></div></section>
+<section><h2>本交易日提醒</h2><button id="notify" type="button">开启本页桌面提醒</button> <small id="notifyState"></small><div id="alerts"></div></section>
+<section><h2>首次提醒与后续表现</h2><p id="outcomeStats"></p><div id="outcomeRows"></div><small>每只股票每交易日只记首次提醒。收盘确认后，独立用 $1,000 在确认时定股数和资金限价，模拟下一正常交易日开盘买、收盘卖，每单 $1。成交价取历史开收盘，无实盘成交或滑点验证。</small></section>
+<section id="end" hidden><h2>收盘日线核验</h2><div id="closing"></div></section>
+<details><summary>数据来源与判断规则</summary><p>每个交易日先用最近已收盘日线核对两个股票池，合并相同代码。均线趋势、至少两段回调递减、末段缩量和支撑全部通过的股票进入盘中列表。枢轴与前20日均量在当日扫描期间固定。</p><p>行情来自 Yahoo Finance 常规盘5分钟线。只使用已经结束且时间匹配的分钟段。收盘价越过枢轴、累计成交量超过此前20个全天均量时提醒；价格在枢轴下方5%内或已越过时，也观察预计量比是否超过1倍，达到1.5倍可另作强度参考。</p><p>预计量比从开盘30分钟起显示，使用过去20个交易日中至少10个同长度交易日的同时段累计分钟量占其日线全日量的中位数。遇缺口、延迟或公司行动时显示原因。观察会随价格回落而改变，最终突破以收盘发布后的日线核验为准。关闭网页后只要本机服务仍在运行，扫描与提醒记录会继续。</p></details></main>
+<script>
+const $=id=>document.getElementById(id),fmt=(v,n=2)=>Number.isFinite(v)?v.toFixed(n):"—",mul=v=>v==null?"—":fmt(v)+"×";
+const time=(s,z)=>s?new Date(s).toLocaleString("zh-CN",{timeZone:z,month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}):"—";
+const et=s=>time(s,"America/New_York"),bj=s=>time(s,"Asia/Shanghai");
+let enabled=true,requesting=false,desktopAlerts=false,seen=new Set(),seenDay="";
+const key=e=>[e.symbol,e.bar_end,e.state].join("|");
+function notifyNew(s){const events=s.events||[],day=s.day||"";
+ if(day===seenDay&&desktopAlerts&&s.enabled&&s.status==="盘中扫描")for(const e of events){
+   if(seen.has(key(e))||Date.parse(s.server_now)-Date.parse(e.bar_end)>320000)continue;
+   try{new Notification(e.symbol+" · "+e.state,{body:"价格 $"+fmt(e.price)+"，枢轴 $"+fmt(e.pivot)+"，累计量比 "+mul(e.actual),tag:key(e)})}catch{$("notifyState").textContent="浏览器未能显示桌面通知，提醒仍记录在下方。"}}
+ seenDay=day;seen=new Set(events.map(key))}
+$("notify").onclick=async()=>{if(desktopAlerts){desktopAlerts=false}else if(!("Notification" in window)){$("notifyState").textContent="当前浏览器不支持桌面提醒。";return}else{desktopAlerts=await Notification.requestPermission()==="granted"}
+ $("notify").textContent=desktopAlerts?"关闭本页桌面提醒":"开启本页桌面提醒";$("notifyState").textContent=desktopAlerts?"保持此页打开，新提醒将显示在本机。":"桌面提醒未开启。"};
+const line=(parent,txt)=>{const el=document.createElement("div");el.textContent=txt;parent.append(el)};
+function render(s){notifyNew(s);enabled=s.enabled;$("switch").disabled=false;$("switch").textContent=enabled?"暂停扫描":"恢复扫描";$("status").textContent=enabled?s.status:"已暂停";
+$("clock").textContent="上次盘中扫描（北京） "+bj(s.last)+"　·　下次检查（北京） "+bj(s.next);
+const p=s.plan,epoch=Date.parse(s.server_now),shown=enabled&&s.status==="盘中扫描"?(s.rows||[]):[];
+$("coverage").textContent=s.progress||(p?"美东交易日 "+p.day+"　·　日线截至 "+p.base+"　·　去重 "+p.count+" 只，资料不足 "+p.missing+" 只，跟踪 "+p.candidates.length+" 只":"等待核验日线");
+$("error").textContent=[s.error,...Object.entries(p?.pool_errors||{}).map(([k,v])=>k+"股票池读取失败："+v)].filter(Boolean).join(" ");
+const ranks=["盘中越轴且累计量达标","已越轴 · 预计放量","接近枢轴 · 放量观察","已越轴 · 量待确认","接近枢轴","观察中","跌破支撑","行情待补"];
+const rows=shown.length?[...shown].sort((a,b)=>ranks.indexOf(a.state)-ranks.indexOf(b.state)):(p?.candidates||[]).map(c=>({...c,state:"等待扫描"}));
+const body=$("quotes");body.replaceChildren();for(const q of rows){const tr=document.createElement("tr"),old=q.bar_end&&epoch-Date.parse(q.bar_end)>=320000;
+for(const v of [q.symbol,old?"等待新行情":q.state,old?"—":fmt(q.price),fmt(q.pivot),old||q.gap==null?"—":fmt(q.gap*100)+"%",old?"—":mul(q.actual),old?"—":mul(q.estimate),q.references??"—",q.bar_end?et(q.bar_end):"—"]){const td=document.createElement("td");td.textContent=v;tr.append(td)}if(q.reason)tr.children[1].textContent+=" · "+q.reason;if(!old&&ranks.indexOf(q.state)>=0&&ranks.indexOf(q.state)<4)tr.children[1].className="on";body.append(tr)}
+if(!rows.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=9;td.textContent=p?"本轮暂无可跟踪标的":"正在准备候选池";tr.append(td);body.append(tr)}
+$("alerts").replaceChildren();for(const e of (s.events||[]).slice(-40).reverse())line($("alerts"),et(e.bar_end)+" 美东　"+e.symbol+"　"+e.state+"　$"+fmt(e.price)+"　累计 "+mul(e.actual)+"　预计 "+mul(e.estimate));if(!s.events?.length)line($("alerts"),"本交易日尚无盘中提醒。");
+const o=s.outcomes||{};$("outcomeStats").textContent="首次提醒 "+(o.total||0)+" 次 · 已核验 "+(o.graded||0)+" 次 · 确认 "+(o.hits||0)+" 次 · 待核验或估值 "+(o.pending||0)+" 次（读取失败待重试 "+(o.retrying||0)+" 次） · 确认晚于开盘 "+(o.missed_open||0)+" 次 · 模拟 "+(o.simulated||0)+" 笔"+(o.simulated?"，合计净损益 $"+fmt(o.net):"");
+$("outcomeRows").replaceChildren();for(const e of o.rows||[])line($("outcomeRows"),e.day+" "+e.symbol+" · "+et(e.alert_at)+" 美东首次提醒 · "+e.status+(e.result_seen?" · "+et(e.result_seen)+" 核验":"")+(e.shares?" · "+e.shares+" 股 $"+fmt(e.entry)+" → $"+fmt(e.exit)+" · 净 $"+fmt(e.net):"")+(e.error?" · "+e.error:""));
+$("end").hidden=!s.closing?.length;$("closing").replaceChildren();for(const c of s.closing||[])line($("closing"),c.symbol+"　"+c.state+"　"+(c.reason||("收盘 $"+fmt(c.close)+"　量比 "+mul(c.ratio))))}
+async function refresh(){if(requesting)return;requesting=true;try{const r=await fetch("/state",{cache:"no-store",signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error();render(await r.json())}catch{$("status").textContent="本机扫描器未连接";$("clock").textContent="";$("quotes").replaceChildren();$("switch").disabled=true}finally{requesting=false}}
+$("switch").onclick=async()=>{try{await fetch(enabled?"/pause":"/start",{method:"POST"})}finally{refresh()}};
+refresh();setInterval(refresh,5000);
+</script></html>

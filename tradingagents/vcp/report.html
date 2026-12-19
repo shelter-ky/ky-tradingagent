@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VCP 日线选股 · KY TradingAgent</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f3;color:#17352e;font:15px/1.6 "Microsoft YaHei",system-ui,sans-serif}main{max-width:1280px;margin:auto;padding:30px 24px}header{border-bottom:2px solid #166c57;padding-bottom:12px}h1,h2,h3,p{margin:0 0 8px}h1{font-size:clamp(28px,4vw,43px);letter-spacing:-.04em}h2{font-size:24px}h3{font-size:17px}section,details{background:white;border:1px solid #d9e4df;border-radius:10px;padding:18px 20px;margin:15px 0}button,input,select{font:inherit}select,input{padding:6px;border:1px solid #a4bdb1;border-radius:5px;background:white}button{color:#076e56;background:none;border:0;font-weight:700;cursor:pointer}summary{cursor:pointer;font-weight:bold}.muted,small{color:#4a645c}.layout{display:grid;grid-template-columns:minmax(280px,1fr) minmax(0,2.2fr);gap:17px;align-items:start}.list{max-height:570px;overflow:auto}table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:6px 7px;border-bottom:1px solid #e3ebe6;text-align:left;vertical-align:top}th{color:#436058;background:#f0f5f3;position:sticky;top:0}label{display:inline-block;margin:3px 5px 8px 0}.good{font-weight:700;color:#08785a}.tablewrap{overflow:auto}canvas{width:100%;height:370px;display:block;margin:5px 0}a{color:#08785a}.picked{background:#e2f1e9}.counts{display:flex;flex-wrap:wrap;gap:25px;margin-top:13px}.counts b{font-size:22px;margin-right:4px}#detail{min-height:400px}#quote{font-size:18px}#empty{color:#655447}
+@media(max-width:850px){main{padding:16px 10px}.layout{display:block}.list{max-height:225px}section{padding:13px}canvas{height:320px}}
+</style><main><header><h1>VCP 日线选股</h1><p id="coverage"></p><a href="http://127.0.0.1:58962/" target="_blank" rel="noopener">打开盘中放量扫描</a><div id="counts" class="counts"></div></header>
+<div class="layout"><section><h2>筛选结果</h2><label>代码 <input id="query" type="search" size="9" placeholder="AAPL"></label><label>状态 <select id="filter"><option>全部</option><option>放量突破</option><option>回踩支撑已确认</option><option>已突破，观察回踩支撑</option><option>半日市 · 只观察</option><option>接近枢轴</option><option>突破量不足</option><option>条件未齐</option><option>无法评分</option></select></label>
+<div class="list"><table><thead><tr><th>股票</th><th>评分</th><th>形态</th></tr></thead><tbody id="ranking"></tbody></table></div></section>
+<section id="detail"><h2 id="name"></h2><p id="quote"></p><p id="reason"></p><div id="valid"><canvas id="chart" aria-label="最近80个交易日的复权K线、已确认回调、枢轴、支撑及成交量"></canvas>
+<p class="muted">绿涨红跌。紫线为 50 日均线，蓝虚线为枢轴，橙虚线为支撑。量柱上的曲线为各日此前 20 个完整交易日均量。</p>
+<div class="tablewrap"><table><thead><tr><th>评分项</th><th>得分</th><th>本次读数与判据</th></tr></thead><tbody id="rules"></tbody></table></div><h3 style="margin-top:16px">已确认回调</h3><div id="legs"></div><small id="source"></small></div></section></div>
+<details><summary>股票池、数据口径与未评分原因</summary><p id="pool"></p><p id="excluded"></p><p>均线和形态截至评估日前一交易日。回调高低点左右各需两根已收盘日线，连续同类转折取更极端者，平顶、平底不作为独立转折。枢轴取最后一段高点起至评估日前的最高价。末段回调均量从峰后首日计至谷底；参照窗截至峰日。评分权重为研究设定，趋势、逐轮收缩、末段缩量与支撑守稳，且收盘穿越枢轴并放量时标记“放量突破”。</p><p>美国常规交易日历含提前收市和30分钟发布缓冲。使用 Yahoo 复权日线，不补缺值，至少核对240个连续交易日。半日市只观察，量能基准排除半日市。历史日线可能发生复权修订。</p><p>这是收盘筛选快照。尚无独立样本外收益、胜率和实盘成交记录。<span id="poolLinks"></span></p></details></main>
+<script>
+const data=/*__SCAN__*/null;
+const $=id=>document.getElementById(id),node=(tag,txt)=>{let e=document.createElement(tag);e.textContent=txt;return e};
+const f=(v,n=2)=>v==null?"—":v.toLocaleString("zh-CN",{maximumFractionDigits:n,minimumFractionDigits:n}), pct=v=>v==null?"—":f(100*v)+"%";
+const states=["放量突破","回踩支撑已确认","接近枢轴","已突破，观察回踩支撑","半日市 · 只观察","突破量不足","条件未齐","无法评分"], state=s=>s.state||"无法评分";
+const rows=data.results.slice().sort((a,b)=>states.indexOf(state(a))-states.indexOf(state(b))||(b.score??-1)-(a.score??-1)||(b.legs?.length??0)-(a.legs?.length??0)||a.symbol.localeCompare(b.symbol));
+const u=data.universe,spy=u.kind==="spy";
+let current=spy?rows[0]:(rows.find(s=>s.symbol==="AAPL")||rows[0]);
+if(spy){document.title="SPY 持仓 · VCP 日线选股";document.querySelector("h1").textContent="SPY 持仓 · VCP 日线选股";}
+$("coverage").textContent=(spy?"持仓披露 "+u.holdings_as_of+"　·　":"")+"美东收盘 "+data.completed+"　·　"+data.rule+"　·　生成于 "+new Date(data.created).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})+" 北京时间";
+for(const [label,val] of [["入池",rows.length],["可评分",rows.filter(s=>s.status==="ok").length],...states.slice(0,3).map(st=>[st,rows.filter(s=>state(s)===st).length])]){
+ const span=node("span","");span.append(node("b",val),label);$("counts").append(span)}
+$("pool").textContent=spy?"道富 SPY 官方持仓 "+u.holdings_as_of+"，共 "+u.raw_count+" 项，进入扫描 "+rows.length+" 只。清单获取时间 "+u.retrieved+"。":u.raw_count?"Nasdaq 科技行业原始 "+u.raw_count+" 条，交叉核对后 "+rows.length+" 只。名单获取时间 "+u.retrieved+"，上市目录标记 "+u.directory_stamp+"。":"本次使用指定标的。";
+for(const [label,url] of (spy?[["道富 SPY 每日持仓文件","https://www.ssga.com/library-content/products/fund-data/etfs/us/holdings-daily-us-en-spy.xlsx"]]:u.directory?[["Nasdaq 股票筛选器","https://www.nasdaq.com/market-activity/stocks/screener"],["上市目录","https://www.nasdaqtrader.com/dynamic/symdir/nasdaqlisted.txt"]]:[])){const a=node("a",label);a.href=url;$("poolLinks").append(" ",a);}
+$("excluded").textContent=(u.excluded||[]).map(s=>s.symbol+" "+s.name+"（"+s.reason+"）").join("、");
+function list(){const body=$("ranking");body.replaceChildren();
+ const matches=rows.filter(s=>s.symbol.includes($("query").value.trim().toUpperCase())&&($("filter").value==="全部"||state(s)===$("filter").value));
+ for(const s of matches){const tr=node("tr",""),btn=node("button",s.symbol),td=node("td","");btn.onclick=()=>{current=s;list();detail()};td.append(btn);tr.append(td,node("td",s.score??"—"),node("td",state(s)));if(current===s)tr.className="picked";body.append(tr)}
+ if(!matches.length){const tr=node("tr",""),td=node("td","没有匹配项");td.colSpan=3;tr.append(td);body.append(tr)}}
+function detail(){const s=current;$("name").textContent=s.symbol+" · "+s.name;$("valid").hidden=s.status!=="ok";$("quote").textContent=state(s)+(s.status==="ok"?"　"+s.score+"/100　收盘 $"+f(s.close):"");$("reason").textContent=s.reason||"";
+ if(s.status!=="ok")return;
+ const vals=["前收 "+f(s.prior_close)+"，MA50 "+f(s.ma50_old)+" → "+f(s.ma50)+"，MA200 "+f(s.ma200_old)+" → "+f(s.ma200),s.legs.map(l=>pct(l.depth)).join(" → ")||"无已确认回调",
+ "末段 "+f(s.decline_avg,0)+" 股 / 基准 "+f(s.dry_reference,0)+" 股 = "+pct(s.dry_ratio)+(s.dry_range?"；末段 "+s.dry_range.join(" 至 ")+"，参照 "+s.ref_range.join(" 至 "):""),
+ "上段低点 "+f(s.legs.at(-2)?.low)+"，末段支撑 "+f(s.support),"枢轴 "+f(s.pivot)+"，收盘距离 "+pct(s.gap),"当日 "+f(s.volume,0)+" 股 / "+s.avg20_range.join(" 至 ")+" 均量 "+f(s.avg20,0)+" 股 = "+f(s.volume_ratio)+" 倍"+(s.strong_volume?" · 强放量":"")];
+ $("rules").replaceChildren();s.checks.forEach((c,i)=>{const tr=node("tr",""),td=node("td","");td.append(node("div",vals[i]),node("small",c.rule));tr.append(node("td",c.name),node("td",c.points+"/"+c.maximum),td);$("rules").append(tr)});
+ $("legs").textContent=s.legs.map((l,i)=>"#"+(i+1)+"　"+l.peak+" $"+f(l.high)+" → "+l.trough+" $"+f(l.low)+"（"+pct(l.depth)+"）").join("　|　")||"无已确认回调";
+ $("source").textContent=s.source.source+" · 采集 "+s.source.fetched_at+" · "+s.first_bar+" 至 "+s.as_of+"，"+s.sessions+" 个完整交易日";
+ chart()}
+function chart(){const s=current;if(!s||s.status!=="ok")return;const cv=$("chart"),w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;let d=window.devicePixelRatio||1;cv.width=w*d;cv.height=h*d;let c=cv.getContext("2d");c.scale(d,d);
+ const a=s.candles,left=50,right=w-14,top=25,bottom=h*.65,volTop=h*.73,volBot=h-23;
+ const low=Math.min(...a.map(r=>Math.min(r[3],r[6])),s.support??Infinity),high=Math.max(...a.map(r=>Math.max(r[2],r[6])),s.pivot??0);
+ const delta=Math.max(.01,high-low),x=i=>left+(i+.5)*(right-left)/a.length,y=p=>bottom-(p-low+.09*delta)/(1.18*delta)*(bottom-top);
+ const maxVol=Math.max(...a.map(r=>Math.max(r[5],r[7]))),vy=v=>volBot-(volBot-volTop)*v/maxVol;
+ function line(x1,y1,x2,y2,color,dash=[]){c.strokeStyle=color;c.setLineDash(dash);c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke();c.setLineDash([])}
+ function label(text,x,y,color="#38534a"){c.fillStyle=color;c.font="11px sans-serif";c.fillText(text,x,y)}
+ for(let i=0;i<=3;i++){let p=low+i*delta/3;line(left,y(p),right,y(p),"#e5ece8");label(f(p),1,y(p)+4)}
+ for(const [i,r] of a.entries()){const color=r[4]>=r[1]?"#14836a":"#bc5748",bw=Math.max(1,(right-left)/a.length*.65);line(x(i),y(r[2]),x(i),y(r[3]),color);
+ c.fillStyle=color;c.fillRect(x(i)-bw/2,Math.min(y(r[1]),y(r[4])),bw,Math.max(1,Math.abs(y(r[1])-y(r[4]))));c.fillRect(x(i)-bw/2,vy(r[5]),bw,volBot-vy(r[5]));
+ if(i){line(x(i-1),y(a[i-1][6]),x(i),y(r[6]),"#8271a1");line(x(i-1),vy(a[i-1][7]),x(i),vy(r[7]),"#253e59")}
+ if(i%20===0||i===a.length-1)label(r[0].slice(5),x(i)-16,h-3)}
+ for(const [p,col] of [[s.pivot,"#25769b"],[s.support,"#ba7327"]])if(p!=null)line(left,y(p),right,y(p),col,[4,3]);
+ s.legs.forEach((l,i)=>{let j=a.findIndex(r=>r[0]===l.peak),k=a.findIndex(r=>r[0]===l.trough);line(x(j),y(l.high),x(k),y(l.low),"#3b4850",[4,2]);label("C"+(i+1)+" "+f(l.depth*100,1)+"%",Math.min(right-54,x(k)-12),y(l.low)+14)});
+ label("USD · 复权",left,13);label("量 / 百万股",left,volTop-3);label(f(maxVol/1e6,1),1,volTop+10)}
+$("query").oninput=list;$("filter").onchange=list;window.addEventListener("resize",chart);list();detail();
+</script></html>

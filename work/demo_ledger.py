@@ -6,9 +6,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from tradingagents.opening_rule import ORDER_FEE as FEE
+
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = ("持有", "盘中即卖即买", "各半执行", "早盘90%线", "早盘加尾盘减半")
-FEE = 5.0
 EARLY, DELAY, LEVEL = "接近中位数先减半", "越线后分两天卖", "绝对VXN分档"
 
 

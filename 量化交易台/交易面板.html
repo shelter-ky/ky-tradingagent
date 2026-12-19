@@ -1,34 +1,90 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>量化交易台 · 股票 Agent</title><link rel="stylesheet" href="terminal.css">
-<script defer src="回放数据.js"></script><script defer src="terminal.js"></script></head>
+<script defer src="回放数据.js"></script><script defer src="terminal.js"></script><script defer src="orders.js"></script><script defer src="chartdesk.js"></script><link rel="stylesheet" href="chartdesk.css"></head>
 <body><header><div class="top"><div class="brand"><i aria-hidden="true"><b></b><b></b><b></b></i>股票 Agent <span>／ 量化交易台</span></div><div class="connection"><span class="dot"></span>uSMART 未连接</div></div>
-<nav aria-label="工作区"><button data-view="replay" aria-pressed="true">策略回放</button><button data-view="signals" aria-pressed="false">盘中分析与决策</button><button data-view="account" aria-pressed="false">uSMART 账户</button></nav></header>
-<main>
-<section id="replay"><div class="heading"><div><h1>策略回放</h1><p id="coverage"></p></div><span class="badge">合成演示</span></div>
-<div class="filters"><label>交易标的<select id="symbol"><option>TQQQ</option><option>QQQ</option></select></label><label>策略<select id="strategy"><option value="3">09:35 风险分批减仓</option><option value="4">早盘减仓＋尾盘减半</option><option value="2">早盘与放量突破各半</option><option value="1">双弱卖出、双强买回</option><option value="0">直接持有</option></select></label>
+<nav aria-label="工作区"><button data-view="replay" aria-pressed="true">策略回放</button><button data-view="signals" aria-pressed="false">盘中分析与决策</button><button data-view="account" aria-pressed="false">uSMART 账户</button><button data-view="trade" aria-pressed="false">美股交易</button></nav></header>
+<main><aside id="legacyHistoryDesk" class="panel" hidden>此窗口仍使用旧服务。<a id="upgradedDesk" href="http://127.0.0.1:58965/#signals">打开新版交易台（账户和历史 K 线）</a>。若未启动，请双击「启动交易台.cmd」。</aside>
+<section id="replay"><div class="heading"><div><h1>策略回放</h1><p id="coverage"></p></div><span class="badge">策略模拟</span></div>
+<div class="filters"><label>交易标的<select id="symbol"><option>TQQQ</option><option>QQQ</option></select></label><label>策略<select id="strategy"><option value="3">09:35 风险分批减仓</option><option value="4">早盘减仓＋尾盘减半</option><option value="2">早盘与放量突破各半</option><option value="1">双弱卖出、双强买回</option><option value="0">直接持有</option><option value="5">每月定投 800 美元</option></select></label>
 <div class="datebox"><label>回放至美东收盘<input id="date" type="date"></label><div class="steps"><button id="prev" title="上个交易日" aria-label="上个交易日">‹</button><button id="next" title="下个交易日" aria-label="下个交易日">›</button><button id="play" aria-pressed="false">播放</button><button id="last">期末</button></div></div></div>
 <div class="kpis"><article><div>策略账户净值</div><strong id="equity"></strong><small id="net"></small></article><article><div>当日盈亏</div><strong id="dayPnl"></strong><small id="dayPct"></small></article><article><div>实际模拟仓位</div><strong id="exposure"></strong><small id="shares"></small></article><article><div>区间最大回撤</div><strong id="maxdd"></strong><small id="draw"></small></article></div>
 <div class="grid"><section class="panel chartpanel"><div class="panelhead"><h2>账户走势</h2><div class="switch" id="metric"><button data-value="nav" aria-pressed="true">净值</button><button data-value="dd" aria-pressed="false">回撤</button></div></div>
-<div class="charttools"><div class="legend"><span>所选策略</span><span>直接持有</span></div><div class="ranges" id="range"><button data-value="63" aria-pressed="false">3个月</button><button data-value="252" aria-pressed="false">1年</button><button data-value="all" aria-pressed="true">全程</button></div></div>
+<div class="charttools"><div class="legend"><span>所选策略</span><span id="benchmarkName">直接持有</span></div><div class="ranges" id="range"><button data-value="63" aria-pressed="false">3个月</button><button data-value="252" aria-pressed="false">1年</button><button data-value="all" aria-pressed="true">全程</button></div></div>
 <canvas id="chart" role="img" aria-label="策略和直接持有的每日收盘净值"></canvas><div id="chartReadout" class="readout"></div></section>
 <section class="panel"><div class="panelhead"><h2>策略与持仓</h2><span class="badge pale">收盘</span></div><p id="logic"></p><dl id="position"></dl></section></div>
 <section class="panel"><div class="panelhead"><h2>模拟成交明细</h2><label class="inline">方向<select id="side"><option value="all">全部成交</option><option value="buy">买入</option><option value="sell">卖出</option></select></label></div>
 <div class="tablewrap"><table><thead><tr><th>美东成交时间</th><th>方向</th><th>触发依据</th><th>股数</th><th>成交价</th><th>成交金额</th><th>手续费</th><th>平仓净盈亏</th></tr></thead><tbody id="orders"></tbody></table></div>
 <div class="paging"><span id="orderCount"></span><div><button id="newer">上一页</button><button id="older">下一页</button></div></div></section>
-<p class="foot">每个策略独立使用 7,000 美元，整股成交，每单 5 美元。净值包含应得分红，回撤从账户历史高点计算。成交时间均为美东时间。</p></section>
-<section id="signals" hidden><div class="heading"><div><h1>盘中分析与决策</h1><p>查看同一轮行情的盘中信号、卖出风险和仓位验证。</p></div></div>
-<label class="inline">观察策略<select id="signalStrategy"><option value="intraday">分钟趋势</option><option value="opening0935">09:35 VXN 分批减仓</option></select></label>
-<section class="panel"><div class="panelhead"><h2 id="signalStatus">等待信号</h2><label class="inline">标的<select id="signalSymbol"><option>TQQQ</option><option>QQQ</option></select></label></div>
-<p id="signalSource"></p><p id="signalReason" aria-live="polite"></p><dl id="signalDetails"></dl>
+<details id="dcaStats" class="panel" hidden><summary>定投全区间评估</summary><dl id="dcaMeasures"></dl></details>
+<p class="foot">定投从零开始，其余策略各以 7,000 美元开始。买卖均按整股、每笔模拟成交费 <span id="replayOrderFee">1</span> 美元（以载入回放为准），净值含应得分红。定投回撤按剔除入金影响的单位净值计算。成交时间均为美东时间。</p></section>
+<section id="signals" hidden><div class="heading"><div><h1>盘中分析与决策</h1><p>选一只股票，看走势，再处理策略信号。</p></div></div>
+<section class="panel desk-tools"><div class="desk-strategy-line"><label class="inline">观察策略<select id="signalStrategy"><option value="intraday">分钟趋势</option><option value="opening0935">09:35 VXN 分批减仓</option><option value="vcp">VCP 波动收缩（突破与回踩）</option></select></label>
+<label class="inline">标的<select id="signalSymbol"><option>TQQQ</option><option>QQQ</option></select></label></div>
+<div id="deskPick"><div class="ticker-row"><strong>热门股</strong><div id="hotList" class="chips"></div></div>
+<div class="ticker-row"><strong>我的自选</strong><div id="ownList" class="chips"></div><button type="button" id="removeOwn" hidden>移出自选</button></div>
+<form id="minutePick"><label>股票代码 <input id="minuteInput" placeholder="例如 AMD" maxlength="12" autocomplete="off"></label> <button>添加并看图</button> <small id="minuteHint" role="status"></small></form></div>
+<form id="vcpSelect" hidden><label class="inline">自选美股 <input id="vcpSymbol" placeholder="AAPL 或 AAPL.US" autocomplete="off" spellcheck="false"></label> <button type="submit">添加并观察</button> <span id="vcpInputHint" role="status"></span></form>
+<div id="vcpLinks" hidden><span>批量筛选</span> <a href="../outputs/VCP自动选股/筛选报告.html" target="_blank" rel="noopener">纳斯达克科技股报告 ↗</a> <a href="../outputs/VCP自动选股/SPY/筛选报告.html" target="_blank" rel="noopener">SPY 成分股报告 ↗</a> <a href="http://127.0.0.1:58962/" target="_blank" rel="noopener">盘中扫描器 ↗</a> <small>批量报告保留生成时的规则。用「启动VCP选股」或「启动SPY选股」按当前规则更新。</small></div></section>
+<section id="stockChartPanel" class="panel"><div class="panelhead"><h2 id="stockChartTitle">股票 K 线</h2><span class="badge pale" id="stockPeriod"></span></div>
+<div id="vcpLiveStrip" hidden><div class="panelhead"><div><small id="vcpLiveBadge">盈立报价</small><strong id="vcpLivePrice">—</strong></div><button type="button" id="vcpLiveStart" hidden>开启盈立实时读取</button></div><div id="vcpLiveMeta"></div><small id="vcpFeedTime"></small><div id="vcpLivePivot"></div><svg id="vcpLiveTrace" hidden viewBox="0 0 240 34" role="img" aria-label="当前页面已观察到的最新价变化"><path fill="none" stroke="#8345a3" stroke-width="1.7"/></svg><small id="vcpTraceNote"></small></div>
+<div id="minuteHistoryTools" class="desk-strategy-line" hidden><label>行情来源 <select id="minuteSource"><option value="yahoo">Yahoo · 近 5 个交易日</option><option value="broker">盈立 API · 历史 K 线</option></select></label>
+<label>查看范围 <select id="minuteRange"><option value="recent">最近 180 根（可跨日）</option></select></label>
+<button type="button" id="refreshHistory" hidden>刷新盈立历史</button><button type="button" id="olderHistory" hidden>加载更早</button></div>
+<p id="chartMessage" role="status"></p><a id="historyUpgrade" hidden>在新版查看这只股票的盈立 K 线 →</a><canvas id="stockCandles" hidden aria-label="股票开高低收K线及成交量"></canvas><p id="candleReadout" class="readout"></p>
+<div id="entryNotice" hidden><strong id="entryTitle"></strong> <span id="entryInfo"></span> <button type="button" id="entryConnect" hidden>开启盈立持续读取</button> <button type="button" id="openDraft" hidden>查看买单草稿</button></div></section>
+<section class="panel"><div class="panelhead"><h2 id="signalStatus">等待信号</h2></div>
+<p id="signalSource"></p><p id="signalReason" aria-live="polite"></p><p id="signalWarmQuotes" hidden></p><dl id="signalDetails"></dl>
+<dl id="vcpQuoteDetails" hidden><div><dt>券商现价相对突破位（盘中观察）</dt><dd id="vcpQuoteDistance"></dd></div></dl>
+<p id="vcpRules" hidden>仅用已收盘日线确认。至少两轮回调递减，末段缩量，收盘越过预标枢轴且成交量严格高于此前20个全天日均量，才确认突破。半日市只观察。回踩需先有放量突破，再缩量触及原枢轴并收阳站回。</p>
 <div class="tablewrap"><table><thead><tr><th>标的</th><th>分钟结束（美东）</th><th>分钟收盘价</th><th>成交量加权均价</th><th>EMA9</th><th>EMA20</th><th>5分钟动量</th></tr></thead><tbody id="signalsTable"></tbody></table></div></section>
 <div class="decision-branches"><section class="panel" aria-labelledby="sellHeading"><div class="panelhead"><h2 id="sellHeading">卖出风险</h2><span class="badge pale" id="sellStatus">等待报告</span></div>
 <p id="sellNote"></p><p id="preNote" hidden></p>
 <div class="tablewrap" id="sellHistory" hidden><table><caption>历史上卖出后持现金，相对继续持有的美元差额</caption><thead><tr><th>观察至</th><th>样本次数</th><th>下跌时平均少亏</th><th>反弹时平均少赚</th><th>平均净差</th><th>卖出占优</th></tr></thead><tbody id="sellRows"></tbody></table></div></section>
 <section class="panel" aria-labelledby="sizingHeading"><div class="panelhead"><h2 id="sizingHeading">仓位验证</h2><span class="badge pale" id="sizingStatus">等待报告</span></div>
-<p id="sizingNote"></p><dl id="sizingRows"></dl></section></div>
-<section class="panel"><h2>前向模拟减仓账本</h2><p>最近 20 次。每次独立参考 7,000 美元和规则前仓位，分钟趋势以满仓暴露测算。按提示发布后的下一完整分钟开盘价模拟成交，每单 5 美元。每个期限显示少亏、少赚、费用和净差（美元）。</p>
-<p id="forwardNote"></p><div class="tablewrap"><table><thead><tr><th>提示（美东）</th><th>最早模拟成交</th><th>卖出股数</th><th>模拟卖价</th><th>卖出金额</th><th>后续模拟买回价</th><th>15 分钟后</th><th>当日收盘</th></tr></thead><tbody id="forwardRows"></tbody></table></div></section>
-<p class="foot">运行对应的盘中模式后，本地启动版每 10 秒检查报告。直接打开网页时可手动读取 latest.json。</p><div class="import"><label>读取本地信号文件<input type="file" id="signalFile" accept=".json,application/json"></label><button id="resume">返回自动读取</button></div></section>
-<section id="account" hidden><div class="heading"><div><h1>uSMART 账户</h1><p>正式账户的资产、持仓、盈亏和订单将在此展示。</p></div></div><section class="panel pending"><span class="badge pale">等待 API</span><h2>账户尚未连接</h2><p>待正式只读 API 接入并完成账户对账后启用。当前可在「策略回放」查看模拟交易，在「盘中分析与决策」查看信号和校验结果。</p></section></section>
-<p id="error" role="alert" hidden></p></main></body></html>
+<p id="sizingNote"></p><dl id="sizingRows"></dl><dl id="brokerPosition"></dl></section></div>
+<section class="panel"><details><summary>前向模拟减仓账本</summary><h2 hidden>前向模拟减仓账本</h2><p>最近 20 次。每次独立参考 7,000 美元和规则前仓位，分钟趋势以满仓暴露测算。按提示发布后的下一完整分钟开盘价模拟成交，新记录每单 1 美元，历史记录按当时费率列示。每个期限显示少亏、少赚、费用和净差（美元）。</p>
+<p id="forwardNote"></p><div class="tablewrap"><table><thead><tr><th>提示（美东）</th><th>最早模拟成交</th><th>卖出股数</th><th>模拟卖价</th><th>卖出金额</th><th>后续模拟买回价</th><th>15 分钟后</th><th>当日收盘</th></tr></thead><tbody id="forwardRows"></tbody></table></div></details></section>
+<details class="desk-more panel"><summary>交易时段、盈立行情与账户</summary><section class="panel" aria-labelledby="hoursHeading"><div class="panelhead"><h2 id="hoursHeading">美股交易时段</h2><span class="badge pale" id="marketNow"></span></div>
+<div class="session-hours" id="marketWindows"></div><small id="marketHoursNote"></small></section>
+<section class="panel"><div class="panelhead"><h2>盈立行情与账户</h2><button type="button" id="liveSignalToggle">开启持续读取</button></div>
+<p id="liveSignalNote" role="status"></p><dl id="brokerQuote"></dl></section>
+</details><details class="desk-more panel"><summary>本地报告与导入</summary><p class="foot">运行对应的盘中模式后，本地启动版每 10 秒检查报告。直接打开网页时可手动读取 latest.json。</p><div class="import"><label>读取本地信号文件<input type="file" id="signalFile" accept=".json,application/json"></label><button id="resume">返回自动读取</button></div></details></section>
+<section id="account" hidden><div class="heading"><div><h1>uSMART 账户</h1><p>盈立香港正式账户 · 只读快照</p></div></div>
+<section class="panel"><h2 id="accountTitle">账户尚未连接</h2><p id="accountStatus" role="status">点击读取打开本机窗口，已加密保存的资料会自动填入。</p>
+<button id="liveAccountToggle" type="button">开启持续读取</button> <button id="readAccount" type="button">资料与单次读取</button> <button id="clearAccount" type="button" hidden>清除快照</button>
+<p id="liveAccountNote" role="status"></p>
+<dl id="accountTotals"></dl></section>
+<section class="panel"><div class="panelhead"><h2>账户历史盈亏</h2><a href="http://127.0.0.1:58967/" target="_blank" rel="noopener">单独查看</a></div><iframe id="historyFrame" title="美元账户历史盈亏与日结单" style="border:0;width:100%;height:410px"></iframe></section>
+<section class="panel" id="accountPositions" hidden><h2>美股持仓（含 ETF）</h2><p>持仓盈亏与今日盈亏分别使用券商返回的金额。</p><div class="tablewrap"><table><thead><tr><th>业务</th><th>标的</th><th>币种</th><th>股数</th><th>成本价</th><th>市值</th><th>持仓盈亏</th><th>今日盈亏</th></tr></thead><tbody id="accountRows"></tbody></table></div><p id="accountNote"></p></section></section>
+<section id="trade" hidden>
+<div class="heading"><div><h1>美股交易</h1><p>盈立香港正式账户 · 常规盘整股限价单 · 当日有效</p></div></div>
+<section class="panel"><h2>新建委托</h2>
+<p>买单成交后可复制 App 智能单填单卡。止盈止损由你在盈立 App 确认。</p>
+<div id="vcpDraft" hidden><strong id="draftHead"></strong><p id="draftBasis"></p>
+<div class="draft-controls"><label>阻力处计划 <select id="exitPlan"><option value="resistance">急涨到阻力评估减半</option><option value="trend">持有观察阻力突破</option></select></label><label>止损缓冲（美元/股） <input id="riskBuffer" type="number" min="0.0001" step="0.0001" placeholder="自行设定"></label><label>单笔风险（净值 %） <input id="riskPercent" type="number" min="0.001" max="100" step="0.001" value="0.3"></label><button type="button" id="resetDraft">关闭草稿</button></div><p id="draftMath"></p></div>
+<form id="ticketForm" class="trade-fields"><label>股票代码<input name="symbol" placeholder="例如 AAPL" required maxlength="12" autocapitalize="characters"></label>
+<label>方向<select name="side"><option value="buy">现金买入</option><option value="sell">卖出持仓</option></select></label>
+<label>股数<input name="qty" type="number" min="1" step="1" required></label>
+<label>限价（美元）<input name="price" type="number" min="0.0001" step="0.0001" required></label>
+<button id="previewOrder" disabled>预览委托</button></form><p id="tradeNote" role="status">正在载入交易服务。如仍使用旧版，请从新版源码目录启动交易台。</p></section>
+<section class="panel"><div class="panelhead"><h2>App 智能单填单卡</h2><span class="badge pale">仅供手填 · 未挂单</span></div>
+<p id="exitNotice">本交易台买单提交后自动跟踪成交；也可以在「今日美股委托」选择一笔买入回报。</p>
+<div id="exitBody" hidden><dl id="exitFill"></dl>
+<div class="draft-controls"><label>初始止损触发价（美元） <input id="exitStop" type="number" step="any" min="0"></label>
+<label>自定止盈触发价（美元，可留空） <input id="exitTarget" type="number" step="any" min="0"></label>
+<label>本笔剩余可安排股数 <input id="exitRemaining" type="number" min="0" step="1" placeholder="按 App 核实"></label>
+<label>计划止盈股数 <input id="exitTakeQty" type="number" min="1" step="1" placeholder="自定"></label></div>
+<pre id="exitText" style="white-space:pre-wrap;font:inherit"></pre><button id="exitReduced" type="button" hidden>登记已在 App 完成首次减仓</button> <button id="exitCopy" type="button">复制填单数据</button>
+<span id="exitCopyNote" role="status"></span> · <a href="https://www.usmart.hk/zh-hk/help-centre/279/detail/11621" target="_blank" rel="noopener">盈立 App 触发卖出说明</a></div></section>
+<section class="panel"><div class="panelhead"><h2>今日美股委托</h2><button type="button" id="loadOrders" disabled>查询今日委托</button></div>
+<p id="todayNote" role="status">查询后可查看实际成交数量、均价和可撤委托。</p>
+<div class="tablewrap"><table><thead><tr><th>委托时间</th><th>代码</th><th>方向</th><th>委托股数</th><th>委托价</th><th>成交股数</th><th>成交均价</th><th>券商状态</th><th>操作</th></tr></thead><tbody id="realOrderRows"></tbody></table></div>
+<div class="paging"><span id="orderPage"></span><div><button type="button" id="orderPrev" disabled>上一页</button><button type="button" id="orderNext" disabled>下一页</button></div></div></section>
+<section class="panel"><div class="panelhead"><h2>本机委托记录</h2><button type="button" id="loadJournal" disabled>查看记录</button></div>
+<p id="journalNote" role="status">保留最近 100 笔供查看。提交后未收到回报时，可在这里按流水查回。</p>
+<div class="tablewrap"><table><thead><tr><th>提交时间（北京）</th><th>本机流水</th><th>操作</th><th>代码</th><th>股数</th><th>限价</th><th>券商订单号</th><th>已核对成交股数</th><th>成交均价</th><th>回报</th><th>核对</th></tr></thead><tbody id="journalRows"></tbody></table></div></section>
+<dialog id="orderDialog" aria-labelledby="orderDialogTitle"><h2 id="orderDialogTitle"></h2><dl id="orderSummary"></dl>
+<form id="confirmOrderForm"><label>盈立交易密码<input id="tradePassword" type="password" required autocomplete="off" maxlength="128"></label>
+<div class="trade-actions"><button type="button" id="dismissOrder">返回</button><button type="submit" id="sendOrder">确认提交</button></div></form></dialog>
+</section><p id="error" role="alert" hidden></p></main></body></html>

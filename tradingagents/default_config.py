@@ -1,5 +1,7 @@
-# Modified for KY TradingAgent 0.0.1 (2026-11-23).
+# Modified for KY TradingAgent 0.0.3 (2026-12-19).
 import os
+
+from tradingagents.opening_rule import ORDER_FEE
 
 _TRADINGAGENTS_HOME = os.path.join(os.path.expanduser("~"), ".tradingagents")
 
@@ -195,7 +197,7 @@ def build_default_config() -> dict:
             "max_stop_scenario_loss_fraction": None,
             "min_cash_weight": None,
             "slippage_bps": None,
-            "fee_per_order": None,
+            "fee_per_order": ORDER_FEE,
             "quantity_step": 1,
         },
         "benchmark_ticker": None,

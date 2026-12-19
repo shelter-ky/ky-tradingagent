@@ -1,0 +1,13 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>账户历史盈亏</title><link rel="stylesheet" href="/terminal.css">
+<style>body{background:white;margin:0;color:#182e38;padding:4px}h3{margin:.2em 0}.tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:10px 0}p{margin:8px 0}table{min-width:480px;width:100%}.plot{width:100%;height:95px;display:block}.gain{color:#007966}.loss{color:#a4433d}#total{font-size:1.5rem;font-weight:650}#status{color:#50656e}details{margin-top:12px}summary{cursor:pointer}.scroll{max-height:220px;overflow:auto}button,input,select{font:inherit}input[type=number]{width:9em}</style>
+<div class="tools"><label>数据来源 <select id="source"><option value="observations">券商净值采样</option><option value="statements">已导入日结单</option></select></label>
+<label>覆盖范围 <select id="range"><option value="30">近 30 天</option><option value="90">近 90 天</option><option value="all">全部记录</option></select></label><button id="reload">刷新历史</button></div>
+<p id="status" role="status">正在核实当前账户…</p>
+<section id="results" hidden><strong id="total"></strong><p id="coverage"></p>
+<svg id="plot" class="plot" role="img" aria-label="已核实盈亏柱状图"></svg>
+<div class="scroll"><table><thead id="head"></thead><tbody id="rows"></tbody></table></div></section>
+<details><summary>从本机导入美元日结记录</summary><p>按当前账户的券商日结单整理为 UTF-8 CSV，每个结单日一行。表头如下。</p>
+<code>日期,币种,期初净值,期末净值,净入金</code><p>日期使用 YYYY-MM-DD，币种填 USD。净入金含外部转入、转出及转仓折美元的净额。无外部资金流时填 0。保留交易费用、股息和汇兑对账户盈亏的影响。</p>
+<input id="file" type="file" accept=".csv,text/csv"><button id="import" disabled>导入到当前账户</button></details>
+<script src="/history.js"></script></html>

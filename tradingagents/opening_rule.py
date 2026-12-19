@@ -3,7 +3,7 @@ import math
 
 STRATEGY = "opening0935-v1"
 REFERENCE_CAPITAL = 7000
-ORDER_FEE = 5
+ORDER_FEE = 1
 
 
 def opening_target(current, previous_vxn, reference, can_reduce, warning_ratio=.90):

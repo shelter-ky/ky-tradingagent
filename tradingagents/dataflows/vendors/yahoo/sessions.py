@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from datetime import timedelta
+from functools import lru_cache
 
 import pandas as pd
 from pandas.tseries.holiday import (
@@ -85,3 +86,40 @@ def latest_completed_session(as_of: pd.Timestamp, now_utc: pd.Timestamp) -> pd.T
             return day
         day -= timedelta(days=1)
     raise ValueError("No scheduled US equity session found in the previous 20 days")
+
+
+DAY = pd.Timedelta(days=1)
+
+
+@lru_cache(maxsize=64)
+def _equity_windows(day):
+    """uSMART HK overnight hours and Nasdaq's four-hour postmarket, including half days.
+
+    https://hk.usmartglobal.com/zh-cn/help-centre/81/detail/12953
+    https://hk.usmartglobal.com/zh-hk/helpframe/81/detail/10188
+    """
+    if not is_session(day):
+        return ()
+    # Construct wall-clock boundaries in New York so the Sunday open follows DST.
+    overnight = (day - DAY + pd.Timedelta(hours=20)).tz_localize(NY_TZ)
+    midnight = day.tz_localize(NY_TZ)
+    close = session_close(day)
+    edges = (overnight, midnight + pd.Timedelta(hours=3, minutes=50),
+             midnight + pd.Timedelta(hours=4), midnight + pd.Timedelta(hours=9, minutes=30),
+             close, close + pd.Timedelta(hours=4))
+    return tuple(zip(("OVERNIGHT", "BREAK", "PREMARKET", "REGULAR", "POSTMARKET"),
+                     edges[:-1], edges[1:], strict=True))
+
+
+def market_clock(now):
+    local = pd.Timestamp(now).tz_convert(NY_TZ)
+    day = local.tz_localize(None).normalize()
+    for offset in range(15):
+        trade_day = day + offset * DAY
+        periods = _equity_windows(trade_day)
+        if periods and local < periods[-1][2]:
+            session = next((key for key, start, end in periods if start <= local < end), "CLOSED")
+            return {"session": session, "trade_date": str(trade_day.date()), "windows": [
+                {"session": key, "start": start.isoformat(), "end": end.isoformat()}
+                for key, start, end in periods]}
+    raise ValueError("无法确认下一美股交易日")

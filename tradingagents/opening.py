@@ -68,8 +68,8 @@ def target_sizing(report, book, limits, now):
     def stop(reason, status="NEEDS_INPUT"):
         return dict(status=status, reason=reason, missing=[], validated_allocation=None)
 
-    if limits.get("fee_per_order") != ORDER_FEE:
-        return stop("请按当前策略成本显式配置每单 5 美元。", "BLOCKED")
+    if (limits or {}).get("fee_per_order", ORDER_FEE) != ORDER_FEE:
+        return stop(f"当前策略按每单 {ORDER_FEE} 美元校验，请核对费用配置。", "BLOCKED")
     if book.as_of_time is None or "positions" not in book.model_fields_set:
         return stop("需要带时区的账户快照时间和明确的持仓清单。")
     quote = report["snapshots"][0]

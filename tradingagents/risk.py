@@ -19,6 +19,7 @@ from tradingagents.dataflows.config import get_config
 from tradingagents.dataflows.symbols import normalize_symbol
 from tradingagents.dataflows.vendors.yahoo.sessions import is_us_equity
 from tradingagents.instruments import profile_from_state
+from tradingagents.opening_rule import ORDER_FEE
 from tradingagents.portfolio import PortfolioContext
 from tradingagents.report_conclusion import project_conclusion
 
@@ -48,7 +49,7 @@ class RiskLimits(BaseModel):
     max_stop_scenario_loss_fraction: float | None = Field(default=None, ge=0, le=1)
     min_cash_weight: float | None = Field(default=None, ge=0, le=1)
     slippage_bps: float | None = Field(default=None, ge=0, lt=10000)
-    fee_per_order: float | None = Field(default=None, ge=0)
+    fee_per_order: float | None = Field(default=ORDER_FEE, ge=0)
     quantity_step: float = Field(default=1, gt=0, description="Share increment; default whole shares. No contract multipliers.")
 
     _numbers = field_validator("*", mode="before")(_number_only)
