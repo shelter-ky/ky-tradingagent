@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import requests
 
 from usmart_account import ASSETS, QUOTES, KLINE, AccountError, BrokerReplyError, recorded_snapshot, amount, open_read_session
-from usmart_profile import ProfileError, load_profile, profile_path
+from usmart_profile import ProfileError, ledger_scope, load_profile, profile_path
 
 SYMBOLS = ("TQQQ", "QQQ")
 QUOTE_LIMIT = 120
@@ -110,9 +110,12 @@ class LiveMonitor:
         self._quote_retry = self._next_slot = self._last_result = float("-inf")
         self._lock = Lock()
         self._state = empty_state("stopped")
+        self._scope = None
         self._stop = None
         self._thread = None
         self._extra = None
+        self._rotation = ()
+        self._rotation_until = 0.0
         self._history_pending = None
         self._history_busy = Lock()
 
@@ -156,6 +159,21 @@ class LiveMonitor:
         with self._lock:
             self._extra = symbol
 
+    def watch_rotation(self, names):
+        """Use the next normal quote batch, with no extra login or request quota."""
+        with self._lock:
+            self._rotation = tuple(sorted(set(names)))
+            self._rotation_until = monotonic() + 180
+
+    def rotation_scope(self, ref):
+        # Internal only. Never return a stable account identifier in state().
+        with self._lock:
+            account = self._state.get("account") or {}
+            if (not self._scope or not ref or account.get("rotation_ref") != ref
+                    or self._state.get("status") != "running"):
+                raise AccountError("当前持仓与委托记录无法匹配，请刷新持仓。")
+            return self._scope
+
     def state(self):
         with self._lock:
             cutoff = monotonic()-60
@@ -179,6 +197,8 @@ class LiveMonitor:
         with self._lock:
             if self._stop:
                 self._stop.set()
+            self._rotation = ()
+            self._scope = None
             self._state = empty_state("stopped")
             return dict(self._state)
 
@@ -192,7 +212,8 @@ class LiveMonitor:
         if not all(fields.get(k) for k in ("channel","public","private","login","password")):
             raise AccountError("请先在本机账户窗口填好资料并点击「保存到本机」。")
         try:
-            return self._connect(fields, http)
+            scope = ledger_scope(fields)
+            return self._connect(fields, http), scope
         finally:
             fields.clear()
 
@@ -214,6 +235,8 @@ class LiveMonitor:
             if not self._attempts:
                 self._next_slot = now + interval
             symbols = SYMBOLS+(self._extra,) if self._extra else SYMBOLS
+            if now < self._rotation_until and self._rotation:
+                symbols = tuple(dict.fromkeys((*symbols, *self._rotation)))
             attempt = [now,False]
             self._attempts.append(attempt)
             self._sent += 1
@@ -306,8 +329,12 @@ class LiveMonitor:
                 http = ReadTransport(assets,quotes)
                 renewed = float("-inf")
                 while not stop.is_set():
-                    request = self._login(http)
-                    self._publish(stop,status="running")
+                    request, scope = self._login(http)
+                    with self._lock:
+                        if self._stop is not stop or stop.is_set():
+                            return
+                        self._scope = scope
+                        self._state = empty_state("running")
                     try:
                         self._poll(stop,request)
                     except BrokerReplyError as exc:

@@ -1,5 +1,6 @@
 """Signed uSMART HK transport. Account and quote callers use a read-only session."""
 import base64
+import hmac
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from decimal import Decimal, InvalidOperation
@@ -22,6 +23,16 @@ READ_ROUTES = {ASSETS: "资产查询", QUOTES: "行情查询", KLINE:"历史K线
 TRADE_ROUTES = {PLACE: "下单", MODIFY: "撤单", QUANTITY: "可用数量", TODAY: "今日委托", DETAIL: "委托明细"}
 CURRENCIES = {"0": "CNY", "1": "USD", "2": "HKD"}
 US_STOCK_BOOKS = {"21": "美股", "22": "美股日内融", "23": "美股沽空", "24": "美股碎股"}
+_SESSION_SALT = secrets.token_bytes(32)
+
+
+def rotation_ref(data):
+    # Only compare the read session with a fresh asset response in this process.
+    # Do not expose a stable login identifier or persist the broker's user ID.
+    user = str(data.get("userId", ""))
+    if re.fullmatch(r"[1-9][0-9]{0,19}", user):
+        return hmac.digest(_SESSION_SALT, user.encode("ascii"), "sha256").hex()
+    return None
 
 
 class AccountError(Exception):
@@ -105,6 +116,7 @@ def account_snapshot(data):
                 "today": amount(row.get("todayProfitDB")),
             })
     return {"status": "ok", "read_at": datetime.now(timezone.utc).isoformat(),
+            "rotation_ref": rotation_ref(data),
             "currency": CURRENCIES.get(str(data.get("moneyType"))), "totals": total,
             "positions": positions, "incomplete": incomplete, "us_positions_verified": us_book_seen and not incomplete}
 
@@ -132,7 +144,8 @@ def open_read_session(fields, session):
 
 
 def open_trade_session(fields, session):
-    return _open_session(fields, session, TRADE_ROUTES)
+    # Recheck holdings for a draft. Preserve the asset endpoint's own headers.
+    return _open_session(fields, session, {**TRADE_ROUTES, ASSETS: READ_ROUTES[ASSETS]})
 
 
 def _open_session(fields, session, routes):

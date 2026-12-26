@@ -14,9 +14,10 @@ import requests
 
 from usmart_account import (DETAIL, MODIFY, PLACE, QUANTITY, TODAY, AccountError,
                             BrokerReplyError, amount, open_trade_session)
-from usmart_profile import load_profile, profile_path
+from usmart_profile import ledger_scope, load_profile, profile_path
 from usmart_order_detail import STATES, TERMINAL, detail, positive_id
 from vcp_ticket import verify_preview
+from rotation_plan import setup_ledger
 
 
 def ticket(fields):
@@ -41,7 +42,7 @@ class BrokerConnection:
         fields = load_profile()
         if not fields:
             raise AccountError("请先到 uSMART 账户页保存本机登录资料。")
-        scope = hashlib.sha256(json.dumps([fields[k] for k in ("channel", "region", "login")]).encode()).hexdigest()
+        scope = ledger_scope(fields)
         return scope, "登录账号尾号 " + fields["login"][-4:], fields
 
     def connect(self, fields):
@@ -71,6 +72,7 @@ class TradeDesk:
         self.lock = threading.Lock()
         self.previews = {}
         self.check_vcp = None
+        self.rotation = None
 
     def database(self):
         path = self.db or profile_path().with_name("manual-orders.sqlite3")
@@ -84,6 +86,7 @@ class TradeDesk:
         db.execute("CREATE TABLE IF NOT EXISTS vcp_entries(scope TEXT, signal TEXT, serial TEXT, PRIMARY KEY(scope,signal))")
         db.execute("""CREATE TABLE IF NOT EXISTS order_details
             (serial TEXT PRIMARY KEY, broker_status TEXT, filled INTEGER, avg TEXT, plan TEXT, checked REAL)""")
+        setup_ledger(db)
         return db
 
     def handle(self, action, data):
@@ -99,9 +102,11 @@ class TradeDesk:
                     lookup = " AND o.broker_id=? AND o.action='place'"
                     params.append(broker_id)
                 with closing(self.database()) as db:
-                    rows = db.execute("""SELECT o.serial,action,symbol,side,qty,price,broker_id,state,note,created,
-                        d.filled,d.avg,d.plan,d.checked,v.signal FROM orders o LEFT JOIN order_details d USING(serial)
+                    rows = db.execute("""SELECT o.serial,o.action,o.symbol,o.side,o.qty,o.price,o.broker_id,o.state,o.note,o.created,
+                        d.filled,d.avg,d.plan,d.checked,v.signal,r.month AS rotation_month,r.rule AS rotation_rule
+                        FROM orders o LEFT JOIN order_details d USING(serial)
                         LEFT JOIN vcp_entries v ON v.serial=o.serial AND v.scope=o.scope
+                        LEFT JOIN rotation_orders r ON r.serial=o.serial AND r.scope=o.scope
                         WHERE o.scope=?""" + lookup + " ORDER BY created DESC LIMIT 100", params)
                     return {"rows": [{**dict(r), "plan": json.loads(r["plan"]) if r["plan"] else None}
                                      for r in rows]}
@@ -171,6 +176,9 @@ class TradeDesk:
 
     def preview(self, scope, account, data):
         action = data.get("action")
+        if "rotation" in data and (not self.rotation or action!="place" or "vcp" in data
+                or not isinstance(data["rotation"],dict) or set(data["rotation"])!={"plan_id","symbol"}):
+            raise AccountError("无法核实月度调仓草稿。")
         if action == "place":
             order = ticket(data)
             maximum = self.capacity(order)
@@ -179,6 +187,7 @@ class TradeDesk:
             maximum = None
         else:
             raise AccountError("请选择委托操作。")
+        rotation = self.rotation.review(self,scope,order,data["rotation"]) if "rotation" in data else None
         strategy=None
         if 'vcp' in data:
             if not isinstance(data['vcp'],dict) or action!='place' or not self.check_vcp: raise AccountError('无法核实 VCP 草稿。')
@@ -189,15 +198,18 @@ class TradeDesk:
         now = self.clock()
         self.previews = {k: v for k, v in self.previews.items() if v[0] > now}
         token = secrets.token_urlsafe(32)
-        self.previews[token] = (now + 60, scope, action, order, deepcopy(strategy))
-        return {"vcp": strategy, "token": token, "account": account, "action": action, **order, "maximum": maximum,
+        expires = min(now+60,rotation["valid_until"]) if rotation else now+60
+        self.previews[token] = (expires, scope, action, order, deepcopy(strategy), deepcopy(rotation))
+        return {"vcp": strategy, "rotation":rotation, "token": token, "account": account, "action": action, **order, "maximum": maximum,
                 "value": format(Decimal(order["price"]) * order["qty"], "f")}
 
     def confirm(self, scope, data):
         item = self.previews.pop(str(data.get("token")), None)
         if not item or item[0] <= self.clock() or item[1] != scope:
             raise AccountError("预览已使用、过期或账户已变化，请重新预览。")
-        _, _, action, order, strategy = item
+        _, _, action, order, strategy, rotation = item
+        if rotation:
+            rotation = self.rotation.review(self,scope,order,rotation)
         if strategy:
             try:
                 current = self.check_vcp(order, strategy, refresh=True)
@@ -230,6 +242,8 @@ class TradeDesk:
                     raise AccountError("复核期间预览已过期，请重新预览。")
                 if strategy and self.clock() >= strategy["valid_until"]:
                     raise AccountError("复核期间报价或交易时段已过期，请重新预览。")
+                if rotation and self.clock() >= rotation["valid_until"]:
+                    raise AccountError("轮动报价已过期，请重新生成清单。")
                 pending = db.execute("""SELECT serial FROM orders WHERE scope=? AND action=?
                     AND symbol=? AND side=? AND
                     ((action='place' AND state='unknown') OR
@@ -240,6 +254,8 @@ class TradeDesk:
                 if strategy:
                     try: db.execute('INSERT INTO vcp_entries VALUES (?,?,?)',(scope,strategy['signal_id'],serial))
                     except sqlite3.IntegrityError: raise AccountError('这根日线的买单已经提交，请核对委托记录。')
+                if rotation:
+                    self.rotation.commit_guard(db,scope,serial,rotation)
                 db.execute("INSERT INTO orders VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                            (serial, scope, self.clock(), action, order["symbol"], order["side"], order["qty"],
                             order["price"], broker_id, "unknown", "结果待核对，请按流水查回。"))
@@ -278,7 +294,7 @@ class TradeDesk:
                            (broker_id,state,note,serial))
                 receipt = db.execute("SELECT serial,state,note AS message,broker_id FROM orders WHERE serial=?",
                                      (serial,)).fetchone()
-        return {**dict(receipt), "vcp": strategy}
+        return {**dict(receipt), "vcp": strategy, "rotation":rotation}
 
     def reconcile(self, scope, serial):
         with closing(self.database()) as db:

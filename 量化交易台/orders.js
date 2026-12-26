@@ -3,6 +3,7 @@
   const el = id => document.getElementById(id);
   const dialog = el("orderDialog"), form = el("ticketForm");
   let token = null, page = 1, busy = false, loadingToday = false, loadingJournal = false;
+  let rotationPreview = false;
   const direction = side => ({buy:"买入", sell:"卖出"})[side] || "—";
   const note = (id, value) => { el(id).textContent = value; };
   async function call(action, payload) {
@@ -150,6 +151,7 @@
   function setBusy(value) {
     busy = value;
     for (const input of form.elements) input.disabled = value;
+    if(!value)window.rotationDesk?.lockDraft();
   }
   async function preview(payload) {
     if (busy) return;
@@ -158,7 +160,17 @@
     note(statusId, "正在核对券商记录……");
     try {
       const r = await call("preview", payload);
-      if (el("trade").hidden) { setBusy(false); return; }
+      if (el("trade").hidden) {
+        if(payload.rotation)note("tradeNote","已离开轮动草稿，预览失效。");
+        setBusy(false); return;
+      }
+      if (payload.rotation && (!window.rotationDesk?.isCurrent(payload.rotation) ||
+          !r.rotation || r.rotation.plan_id!==payload.rotation.plan_id ||
+          r.rotation.symbol!==payload.rotation.symbol || r.side!==payload.side ||
+          r.symbol!==payload.symbol || r.qty!==Number(payload.qty) || Number(r.price)!==Number(payload.price))) {
+        throw Error("交易台未能复核本次轮动清单，未进入确认。请关闭旧服务并重试。");
+      }
+      rotationPreview=Boolean(r.rotation);
       token = r.token;
       previewPlan=r.action==="place"&&r.side==="buy"?{symbol:r.symbol,qty:r.qty}:null;
       const cancel = r.action === "cancel";
@@ -174,14 +186,30 @@
         ["止损依据低点 / 缓冲","$"+r.vcp.entry_low+" / $"+r.vcp.buffer],
         ["事前阻力",r.vcp.resistance?"$"+r.vcp.resistance.price+" · "+r.vcp.resistance.date:"无已核实阻力"],
         ["单笔风险预算 / 每单费用",r.vcp.risk_pct+"% / $"+r.vcp.fee_per_order]);
+      if(r.rotation){
+        const detail=r.rotation;
+        fields.push(["月度轮动",detail.month+" · "+detail.label],
+          ["策略预算 / 每单估费","$"+detail.budget+" / $"+detail.fee],
+          ["持仓变化",detail.held+" 股 → "+detail.target+" 股"],
+          ["买一 / 卖一","$"+detail.bid+" / $"+detail.ask],
+          ["行情时间（美东）",eastern(detail.stamp)],
+          ["信号日",detail.signal+(detail.late?" · 已过首日，按当前限价执行":"")],
+          ["最晚确认（美东）",eastern(new Date(detail.valid_until*1000).toISOString())]);
+      }
       pairs(el("orderSummary"), fields);
       note("sendOrder", cancel ? "提交实盘撤单" : "提交实盘委托");
-      note(statusId, "预览有效期 60 秒。");
+      note(statusId, r.rotation ? "仅确认当前一笔，行情过期后需要重新生成。" : "预览有效期 60 秒。");
       dialog.showModal();
     } catch (err) { note(statusId, err.message); setBusy(false); }
   }
   form.onsubmit = event => {
     event.preventDefault();
+    const rotation=window.rotationDesk?.ticket();
+    if(rotation===false)return;
+    if(rotation){
+      preview({action:"place",...rotation});
+      return;
+    }
     const extra=window.chartDesk?.ticketContext(); if(extra===false)return;
     preview({action:"place", ...Object.fromEntries(new FormData(form)), ...(extra?{vcp:extra}:{})});
   };
@@ -189,7 +217,7 @@
   el("dismissOrder").onclick = () => dialog.close();
   dialog.oncancel = event => { if (submitting) event.preventDefault(); };
   dialog.onclose = () => {
-    token = null; previewPlan=null;
+    token = null; previewPlan=null; rotationPreview=false;
     el("tradePassword").value = "";
     setBusy(false);
   };
@@ -198,6 +226,7 @@
     if (!token || submitting) return;
     submitting = true;
     const buy=previewPlan;
+    const fromRotation=rotationPreview;
     const payload = {token, password:el("tradePassword").value};
     token = null; el("tradePassword").value = "";
     el("sendOrder").disabled = el("dismissOrder").disabled = true;
@@ -213,6 +242,7 @@
     } catch (err) { note("tradeNote", err.message); }
     finally {
       submitting = false;
+      if(fromRotation)window.rotationDesk?.submitted();
       el("sendOrder").disabled = el("dismissOrder").disabled = false;
       dialog.close();
     }
@@ -263,7 +293,7 @@
             qty:order.qty,filled:order.filled,avg:order.avg,status:order.note,checked:order.checked},1,order)));
         }
         row(body,[new Date(order.created*1000).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"}),
-          order.serial,order.action === "cancel" ? "撤单" : direction(order.side),order.symbol,order.qty,
+          order.serial,order.action === "cancel" ? "撤单" : direction(order.side)+(order.rotation_month?" · 月轮动 "+order.rotation_month:""),order.symbol,order.qty,
           order.price,order.broker_id,order.filled,order.avg,order.note,ops]);
       }
       note("journalNote", r.rows.length ? "显示最近 "+r.rows.length+" 笔本机请求。" : "本账户尚无本机委托记录。");

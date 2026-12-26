@@ -55,7 +55,7 @@ function fixture() {
            market: dates.map(() => [20, 20, "MISSING", 390, 390]) };
 }
 
-async function openPanel(t) {
+async function openPanel(t, withArchive=true) {
   const page = await browser.newPage();
   await page.route("http://127.0.0.1:58967/**", route=>route.fulfill({body:"fixture"}));
   t.after(() => page.close());
@@ -77,7 +77,9 @@ async function openPanel(t) {
       signal: options?.signal
     }));
   });
-  await page.goto(origin);
+  // Exercise the reversible legacy view in these existing regression tests.
+  if(withArchive)await page.addInitScript(()=>localStorage.setItem("ky-show-archived-strategies","1"));
+  await page.goto(origin+(withArchive?"":"#replay"));
   return page;
 }
 

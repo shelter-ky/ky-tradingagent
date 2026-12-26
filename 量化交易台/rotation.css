@@ -1,0 +1,123 @@
+/* Monthly workspace shares the terminal's colors and keyboard controls. */
+nav {flex-wrap:wrap;row-gap:0}
+#rotation {font-variant-numeric:tabular-nums}
+#rotation .heading,#rotation .panelhead {flex-wrap:wrap}
+#rotation .heading p {margin-top:7px}
+#rotationDates {display:flex;gap:4px 12px;flex-wrap:wrap}
+#rotationDates span {white-space:nowrap}
+#rotationDates span+span {border-left:1px solid #b3c4c8;padding-left:12px}
+.rot-actions,#rotationOverlap {display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.rot-actions {justify-content:space-between}
+#rotationProgress {margin:12px 0}
+#rotationBar {width:100%;accent-color:var(--accent);height:7px;margin-top:12px}
+#rotationChoices {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0}
+#rotationChoices .rot-choice {display:flex;flex-direction:column;justify-content:center;align-items:stretch;text-align:left;padding:16px 14px;gap:10px;border-color:var(--line);border-radius:10px}
+#rotationChoices .rot-choice[aria-pressed=true] {background:#e8f7f2;box-shadow:inset 0 0 0 1px #0d806c;border-color:#0d806c;color:#0c534a}
+.rot-title {display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:15px}
+.rot-priority,.rot-tag {padding:3px 7px;border-radius:4px;background:#eaf1f2;color:#39515b;font-size:12px}
+.rot-priority {background:#0a725e;color:white;flex-shrink:0}
+.rot-names {font-size:12px;font-weight:540;line-height:1.6;color:#365461;overflow-wrap:anywhere}
+.rot-layout {display:grid;grid-template-columns:minmax(0,1.82fr) minmax(300px,1fr);gap:16px;align-items:start}
+#rotation .panel {padding:20px 22px}
+#rotation .panelhead {margin-bottom:10px}
+#rotation .rot-link {padding:3px 4px;border:0;background:none;color:#006e61;font-size:14px;font-weight:570}
+#rotation .rot-link:hover {text-decoration:underline}
+#rotation .rot-link.ticker {font-size:15px;font-weight:700}
+#rotation .rot-link.ticker::after {content:" ↗";font-size:12px}
+#rotation .tablewrap {margin-top:14px}
+#rotation td {padding-top:12px;padding-bottom:12px}
+#rotation th {font-size:13px}
+#rotation tr:last-child td {border-bottom:0}
+#rotation td.up,#rotation td.down {font-weight:650}
+.rot-rank {display:inline-block;min-width:25px;color:#637a82;font-size:12px}
+#rotationOverlap {padding:12px 0;border-block:1px solid #e0eaeb;font-size:13px;color:var(--muted)}
+.rot-guide {margin-left:auto}
+#rotationChanges {padding:13px 0;border-bottom:1px solid #e0eaeb;font-size:14px}
+#rotationChangeRows {display:grid;gap:7px;margin:9px 0}
+#rotationChangeRows div {display:flex;gap:12px;align-items:baseline;font-weight:560;overflow-wrap:anywhere}
+#rotationChangeRows span {font-size:12px;border-radius:4px;background:#edf2f3;color:#365562;padding:3px 9px;flex:none}
+#rotationChangeRows div:first-child span {background:#def3eb;color:#056353}
+#rotationChangeRows div:last-child span {background:#fbf0e6;color:#8b5017}
+#rotationChanges small {font-size:12px;line-height:1.6;color:var(--muted)}
+#rotationEvidence {margin-top:14px}
+#rotationEvidence summary {cursor:pointer;color:#2e5361;font-size:14px;font-weight:550}
+#rotationEvidence p,.rot-setup p,#rotationLimits,.rot-foot,#rotationListFeedback {font-size:13px;line-height:1.65;color:var(--muted);margin-top:10px}
+#rotation .rot-modes {display:grid;grid-template-columns:1fr 1fr;background:#eef3f4;border-radius:7px;gap:3px;padding:3px;margin:18px 0}
+#rotation .rot-modes button {font-size:14px;min-height:36px;border:0;background:transparent;color:#435f6b}
+#rotation .rot-modes [aria-pressed=true] {color:white;background:#183f4b}
+#rotationForm>label {font-size:14px;font-weight:600}
+.rot-budget {display:flex;align-items:center;gap:8px;border-radius:7px;border:1px solid #aec3c9;margin-top:8px;padding:11px 13px;font-size:20px}
+.rot-budget:focus-within {border-color:#0d806c;box-shadow:0 0 0 2px #a0e3d5}
+#rotationBudget {min-width:0;width:100%;border:0;outline:none;color:#102e38;font-size:20px;font-weight:600;background:none}
+#rotationBudget::placeholder {font-size:15px;font-weight:400;color:#73868f}
+#rotationHoldings {margin:14px 0;font-size:14px;border-top:1px solid var(--line);padding-top:12px}
+#rotationOwned {max-height:255px;overflow:auto}
+#rotationOwned label {display:flex;gap:9px;align-items:center;padding:7px 0;cursor:pointer}
+#rotationOwned label:has(input:disabled) {opacity:.65}
+#rotationOwned input {accent-color:var(--accent);width:16px;height:16px;margin:0}
+#rotationOwned span {margin-left:auto}
+#rotation .rot-primary,#rotationReference {width:100%;margin-top:16px;font-size:15px;min-height:43px}
+#rotation .rot-primary {background:#006f5e;border-color:#006f5e;color:white;font-weight:650}
+#rotation .rot-primary:hover:not(:disabled) {background:#035747}
+#rotationConnect {margin-top:10px;font-size:14px}
+#rotationFeedback:empty,#rotationListFeedback:empty {display:none}
+#rotationFeedback,#rotationListFeedback {color:#99531a;font-weight:550}
+#rotationGuard {padding-top:12px;border-top:1px solid var(--line);margin-top:16px}
+#rotationPreset {margin-top:8px}
+#rotationPreset button {font-size:13px;padding-left:0;margin-right:10px}
+#rotationPreset p {font-size:12px;margin-top:3px}
+#archiveControl {font-size:13px;line-height:1.7;margin:10px 0;color:var(--muted)}
+#archiveControl summary {cursor:pointer}
+#archiveControl button {margin-top:6px}
+#rotationList {margin-top:16px;scroll-margin:14px}
+#rotationNumbers {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:17px 0}
+#rotationNumbers>div {display:grid;gap:7px}
+#rotationNumbers>div+div {border-left:1px solid var(--line);padding-left:16px}
+#rotationNumbers strong {font-size:clamp(16px,1.5vw,22px);overflow-wrap:anywhere}
+#rotationDraft {border-left:4px solid var(--accent);background:#edf8f5;padding:12px 16px;margin:12px 0}
+#rotationDraft p {font-size:14px;margin:6px 0;color:var(--muted)}
+#ticketForm input[readonly] {background:#edf3f2;color:#28404b}
+.rot-foot {margin:16px 0}
+@media(max-width:1170px){
+  #rotationChoices {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .rot-layout {grid-template-columns:minmax(0,1.65fr) minmax(280px,1fr)}
+  #rotation .panel {padding:16px}
+  #rotation th,#rotation td {padding-left:6px;padding-right:6px}
+}
+@media(max-width:940px){
+  .rot-layout {grid-template-columns:minmax(0,1fr)}
+  .rot-layout .rot-setup {order:2}
+}
+@media(max-width:620px){
+  nav {gap:0 14px}
+  nav button {font-size:14px;padding-block:9px}
+  #rotationChoices {gap:8px;margin:12px 0}
+  #rotationChoices .rot-choice {padding:10px;gap:5px;justify-content:flex-start}
+  .rot-title {font-size:13px;flex-wrap:wrap;gap:5px}
+  .rot-priority {font-size:11px;padding:1px 4px}
+  .rot-names {font-size:11px;overflow-wrap:normal}
+  #rotation .panel {padding:13px}
+  #rotation h2 {font-size:17px}
+  #rotationNumbers {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #rotationNumbers>div+div {border:0;padding:0}
+  .rot-guide {width:100%}
+  #rotationDates span:first-child {flex-basis:100%}
+  #rotationDates span:nth-child(2) {padding:0;border:0}
+  #rotation .rot-picks .tablewrap table {min-width:0}
+  #rotation .rot-picks td,#rotation .rot-picks th {padding:10px 3px;font-size:12px}
+  #rotation .rot-picks :is(td,th):nth-child(3) {display:none}
+  #rotation .rot-link.ticker {font-size:13px;padding:2px}
+  #rotation .rot-link.ticker::after {display:none}
+  #rotation .rot-rank {font-size:11px;min-width:20px}
+  #rotationList table,#rotationList tbody {display:block;min-width:0;white-space:normal}
+  #rotationList thead {position:absolute;clip-path:inset(100%);height:1px;width:1px;overflow:hidden}
+  #rotationList tr {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;border-top:1px solid var(--line);padding:14px 0}
+  #rotationList td {padding:0;border:0;text-align:left;font-size:13px;overflow-wrap:anywhere}
+  #rotationList td:nth-child(1){grid-column:span 2;font-size:16px}
+  #rotationList td:nth-child(2){text-align:right}
+  #rotationList td:nth-child(n+3):not(:last-child)::before {content:attr(data-label);font-size:11px;display:block;color:var(--muted);margin-bottom:3px}
+  #rotationList td:last-child {grid-column:1/-1;justify-self:stretch;color:var(--muted)}
+  #rotationList .rot-link {padding:9px;width:100%;background:#e8f7f2}
+  #rotationEvidence dl>div {flex-wrap:wrap}
+  #rotationEvidence dd {overflow-wrap:anywhere}
+}

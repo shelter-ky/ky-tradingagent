@@ -1,13 +1,85 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>量化交易台 · 股票 Agent</title><link rel="stylesheet" href="terminal.css">
-<script defer src="回放数据.js"></script><script defer src="terminal.js"></script><script defer src="orders.js"></script><script defer src="chartdesk.js"></script><link rel="stylesheet" href="chartdesk.css"></head>
+<script defer src="回放数据.js"></script><script defer src="terminal.js"></script><script defer src="orders.js"></script><script defer src="chartdesk.js"></script><link rel="stylesheet" href="chartdesk.css">
+<link rel="stylesheet" href="rotation.css"><script defer src="rotation.js"></script></head>
 <body><header><div class="top"><div class="brand"><i aria-hidden="true"><b></b><b></b><b></b></i>股票 Agent <span>／ 量化交易台</span></div><div class="connection"><span class="dot"></span>uSMART 未连接</div></div>
-<nav aria-label="工作区"><button data-view="replay" aria-pressed="true">策略回放</button><button data-view="signals" aria-pressed="false">盘中分析与决策</button><button data-view="account" aria-pressed="false">uSMART 账户</button><button data-view="trade" aria-pressed="false">美股交易</button></nav></header>
+<nav aria-label="工作区"><button data-view="rotation" aria-pressed="false">月度轮动</button><button data-view="signals" aria-pressed="false">行情与 VCP</button><button data-view="replay" aria-pressed="true">策略回放</button><button data-view="account" aria-pressed="false">uSMART 账户</button><button data-view="trade" aria-pressed="false">美股交易</button></nav></header>
 <main><aside id="legacyHistoryDesk" class="panel" hidden>此窗口仍使用旧服务。<a id="upgradedDesk" href="http://127.0.0.1:58965/#signals">打开新版交易台（账户和历史 K 线）</a>。若未启动，请双击「启动交易台.cmd」。</aside>
+<section id="rotation" hidden>
+  <div class="heading"><div><h1>月度动量轮动</h1>
+    <p id="rotationDates">纳斯达克 100 · 上月末选股 · 每月首个交易日调仓</p>
+  </div><div class="rot-actions"><span class="badge pale" id="rotationStatus">正在检查</span>
+    <button id="rotationRetry" type="button" hidden>重试选股</button>
+  </div></div>
+  <div id="rotationProgress" class="panel" role="status"><p id="rotationMessage">正在读取本机月度榜单…</p>
+    <progress id="rotationBar" hidden aria-label="选股进度"></progress></div>
+  <div id="rotationReady" hidden>
+    <div id="rotationChoices" role="group" aria-label="本月四套方案，选择一套"></div>
+    <div class="rot-layout">
+      <section class="panel rot-picks"><div class="panelhead"><h2 id="rotationLabel">本月入选</h2>
+        <button type="button" class="rot-link" id="exportRanks">下载四套名单 ↓</button></div>
+        <p id="rotationMethod"></p>
+        <div class="tablewrap"><table aria-label="本月选股排名"><thead><tr>
+          <th>排名 / 股票</th><th>动量收益</th><th>成交额排名</th><th>信号收盘价</th><th>目标</th>
+        </tr></thead><tbody id="rotationPicks"></tbody></table></div>
+        <div id="rotationOverlap"></div>
+        <div id="rotationChanges" hidden>
+          <div class="rot-actions"><strong id="rotationChangeTitle"></strong>
+            <button type="button" class="rot-link" id="exportChanges">下载四套变化 ↓</button></div>
+          <div id="rotationChangeRows"></div>
+          <small>仅比较入选名单。调仓方向与股数按你勾选的实际持仓计算。</small>
+        </div>
+        <details id="rotationEvidence"><summary>排名依据与行情覆盖</summary>
+          <dl id="rotationFacts"></dl>
+          <p>动量收益用复权收盘价计算。成交额排名取最近 20 个全天交易日的日成交额中位数，热门方案先筛前 20，再按动量取前 5。缺少历史的新股单列，不用其他日期替代。</p>
+          <p>数据来自 <a href="https://indexes.nasdaqomx.com/Index/Weighting/NDX" target="_blank" rel="noopener">Nasdaq 指数成分</a> 和 Yahoo Finance 日线。交易日按美东时间计算。</p>
+        </details>
+      </section>
+      <section class="panel rot-setup">
+        <div class="panelhead"><h2>调仓设置</h2><small>单套 · 等权 20%</small></div>
+        <div class="rot-modes" role="group" aria-label="清单模式">
+          <button type="button" id="rotationResearch" aria-pressed="true">预算试算</button>
+          <button type="button" id="rotationReal" aria-pressed="false">按账户调仓</button>
+        </div>
+        <form id="rotationForm">
+          <label for="rotationBudget">策略总预算（美元）</label>
+          <div class="rot-budget"><span>$</span><input id="rotationBudget" required autocomplete="off" inputmode="decimal" type="text" maxlength="14" placeholder="输入金额"></div>
+          <p id="rotationAllocation">每只目标为总预算的五分之一，按整股取整。</p>
+          <div id="rotationPreset"><button type="button" class="rot-link" id="saveRotation">记住本方案和预算</button>
+            <button type="button" class="rot-link" id="forgetRotation" hidden>取消记住</button>
+            <p id="rotationPresetNote" role="status">可选。仅在本机保存方案和金额，每月自动试算，持仓需重新勾选。</p>
+          </div>
+          <div id="rotationHoldings" hidden>
+            <div class="rot-actions"><strong>纳入的持仓</strong><button type="button" class="rot-link" id="rotationRead">刷新持仓</button></div>
+            <div id="rotationOwned"></div>
+            <p id="rotationAccountNote" role="status"></p>
+            <button type="button" id="rotationConnect" hidden>去账户页开启持续读取</button>
+            <p>勾选后，未入选本月前五的持仓将列为全部卖出。未勾选的持仓不动，同名入选股的份额留现金。</p>
+          </div>
+          <button type="submit" id="rotationBuild" class="rot-primary">生成试算清单</button>
+          <button type="button" id="rotationReference" hidden>只按参考价试算</button>
+          <p id="rotationFeedback" role="status"></p>
+        </form>
+        <p class="rot-caption" id="rotationGuard">试算不读取账户。只在已核对的美股常规盘报价下生成可预览草稿，逐单由你确认。</p>
+      </section>
+    </div>
+    <section class="panel" id="rotationList" hidden>
+      <div class="panelhead"><h2 id="rotationListTitle">调仓清单</h2>
+      <div class="rot-actions"><span class="badge pale" id="rotationKind"></span><button type="button" id="exportPlan">下载清单 ↓</button></div></div>
+      <p id="rotationPlanNote"></p><div id="rotationNumbers"></div>
+      <div class="tablewrap"><table aria-label="调仓清单"><thead><tr>
+        <th>股票</th><th>操作</th><th>原持仓</th><th>目标股数</th><th>变动股数</th><th id="rotationPriceHead">参考价</th><th>预计金额</th><th>依据</th><th>委托</th>
+      </tr></thead><tbody id="rotationRows"></tbody></table></div>
+      <p id="rotationLimits"></p><p id="rotationListFeedback" role="status"></p>
+    </section>
+    <p class="rot-foot" id="rotationNext"></p>
+  </div>
+</section>
 <section id="replay"><div class="heading"><div><h1>策略回放</h1><p id="coverage"></p></div><span class="badge">策略模拟</span></div>
 <div class="filters"><label>交易标的<select id="symbol"><option>TQQQ</option><option>QQQ</option></select></label><label>策略<select id="strategy"><option value="3">09:35 风险分批减仓</option><option value="4">早盘减仓＋尾盘减半</option><option value="2">早盘与放量突破各半</option><option value="1">双弱卖出、双强买回</option><option value="0">直接持有</option><option value="5">每月定投 800 美元</option></select></label>
 <div class="datebox"><label>回放至美东收盘<input id="date" type="date"></label><div class="steps"><button id="prev" title="上个交易日" aria-label="上个交易日">‹</button><button id="next" title="下个交易日" aria-label="下个交易日">›</button><button id="play" aria-pressed="false">播放</button><button id="last">期末</button></div></div></div>
+<details id="archiveControl"><summary>回放设置</summary><p>可恢复原四种主动回放和对应盘中信号。回放使用合成行情，不改变账户持仓。更改后会重新加载页面。</p><button id="toggleArchived" type="button">恢复旧策略</button></details>
 <div class="kpis"><article><div>策略账户净值</div><strong id="equity"></strong><small id="net"></small></article><article><div>当日盈亏</div><strong id="dayPnl"></strong><small id="dayPct"></small></article><article><div>实际模拟仓位</div><strong id="exposure"></strong><small id="shares"></small></article><article><div>区间最大回撤</div><strong id="maxdd"></strong><small id="draw"></small></article></div>
 <div class="grid"><section class="panel chartpanel"><div class="panelhead"><h2>账户走势</h2><div class="switch" id="metric"><button data-value="nav" aria-pressed="true">净值</button><button data-value="dd" aria-pressed="false">回撤</button></div></div>
 <div class="charttools"><div class="legend"><span>所选策略</span><span id="benchmarkName">直接持有</span></div><div class="ranges" id="range"><button data-value="63" aria-pressed="false">3个月</button><button data-value="252" aria-pressed="false">1年</button><button data-value="all" aria-pressed="true">全程</button></div></div>
@@ -18,7 +90,7 @@
 <div class="paging"><span id="orderCount"></span><div><button id="newer">上一页</button><button id="older">下一页</button></div></div></section>
 <details id="dcaStats" class="panel" hidden><summary>定投全区间评估</summary><dl id="dcaMeasures"></dl></details>
 <p class="foot">定投从零开始，其余策略各以 7,000 美元开始。买卖均按整股、每笔模拟成交费 <span id="replayOrderFee">1</span> 美元（以载入回放为准），净值含应得分红。定投回撤按剔除入金影响的单位净值计算。成交时间均为美东时间。</p></section>
-<section id="signals" hidden><div class="heading"><div><h1>盘中分析与决策</h1><p>选一只股票，看走势，再处理策略信号。</p></div></div>
+<section id="signals" hidden><div class="heading"><div><h1>行情与 VCP</h1><p>查看自选股分钟走势，或按收盘日线观察 VCP 突破与回踩。</p></div></div>
 <section class="panel desk-tools"><div class="desk-strategy-line"><label class="inline">观察策略<select id="signalStrategy"><option value="intraday">分钟趋势</option><option value="opening0935">09:35 VXN 分批减仓</option><option value="vcp">VCP 波动收缩（突破与回踩）</option></select></label>
 <label class="inline">标的<select id="signalSymbol"><option>TQQQ</option><option>QQQ</option></select></label></div>
 <div id="deskPick"><div class="ticker-row"><strong>热门股</strong><div id="hotList" class="chips"></div></div>
@@ -63,6 +135,8 @@
 <p>买单成交后可复制 App 智能单填单卡。止盈止损由你在盈立 App 确认。</p>
 <div id="vcpDraft" hidden><strong id="draftHead"></strong><p id="draftBasis"></p>
 <div class="draft-controls"><label>阻力处计划 <select id="exitPlan"><option value="resistance">急涨到阻力评估减半</option><option value="trend">持有观察阻力突破</option></select></label><label>止损缓冲（美元/股） <input id="riskBuffer" type="number" min="0.0001" step="0.0001" placeholder="自行设定"></label><label>单笔风险（净值 %） <input id="riskPercent" type="number" min="0.001" max="100" step="0.001" value="0.3"></label><button type="button" id="resetDraft">关闭草稿</button></div><p id="draftMath"></p></div>
+<div id="rotationDraft" hidden><strong id="rotationDraftTitle"></strong><p id="rotationDraftInfo"></p>
+<button type="button" id="closeRotationDraft">关闭草稿并返回轮动</button></div>
 <form id="ticketForm" class="trade-fields"><label>股票代码<input name="symbol" placeholder="例如 AAPL" required maxlength="12" autocapitalize="characters"></label>
 <label>方向<select name="side"><option value="buy">现金买入</option><option value="sell">卖出持仓</option></select></label>
 <label>股数<input name="qty" type="number" min="1" step="1" required></label>

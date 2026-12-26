@@ -1,4 +1,4 @@
-"""Loopback dashboard for observations, account review and manually confirmed orders."""
+"""Loopback charting, monthly selections and manually confirmed US orders."""
 import argparse
 import importlib.util
 import json
@@ -23,7 +23,8 @@ PANEL=Path(__file__).resolve().parent
 FILES={"/":PANEL/"交易面板.html"}
 FILES["/outputs/VCP自动选股/筛选报告.html"]=PANEL.parent/"outputs"/"VCP自动选股"/"筛选报告.html"
 FILES["/outputs/VCP自动选股/SPY/筛选报告.html"]=PANEL.parent/"outputs"/"VCP自动选股"/"SPY"/"筛选报告.html"
-for name in ("交易面板.html","terminal.css","terminal.js","orders.js","chartdesk.js","chartdesk.css","回放数据.js"):
+for name in ("交易面板.html","terminal.css","terminal.js","orders.js","chartdesk.js","chartdesk.css",
+             "rotation.js","rotation.css","回放数据.js"):
     for prefix in ("/","/量化交易台/"):
         FILES[prefix+name]=PANEL/name
 LOGS=Path(os.environ.get("TRADINGAGENTS_RESULTS_DIR") or Path.home()/".tradingagents"/"logs")
@@ -142,6 +143,9 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/trade/"):
             self.trade_request(path)
             return
+        if path.startswith("/rotation/"):
+            self.rotation_request(path)
+            return
         if self.headers.get("X-Account-Action") != "local-dialog":
             self.send_error(403)
             return
@@ -188,6 +192,41 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             ACCOUNT_DIALOG.release()
         self.send_account_json(result)
+
+    def rotation_request(self, path):
+        from usmart_account import AccountError
+        desk = self.server.rotation
+        if (self.headers.get("X-Rotation-Action") != "desk"
+                or self.headers.get_content_type() != "application/json"):
+            return self.send_error(403)
+        try:
+            length = int(self.headers.get("Content-Length","0"))
+            if self.headers.get("Transfer-Encoding") or not 0 < length <= 32768:
+                raise ValueError()
+            data = json.loads(self.rfile.read(length))
+            if not isinstance(data,dict):
+                raise ValueError()
+        except (ValueError,RecursionError):
+            return self.send_account_json({"message":"月度请求格式有误。"},400)
+        try:
+            if path == "/rotation/retry":
+                desk.scanner.retry()
+                result = desk.scanner.state()
+            elif path == "/rotation/account":
+                result = desk.account()
+            elif path == "/rotation/reference":
+                result = self.server.rotation_reference.update(desk.selected(),desk.clock(),data or None)
+            elif path == "/rotation/plan":
+                result = desk.plan(data)
+            elif path == "/rotation/draft":
+                result = desk.draft(data)
+            else:
+                return self.send_error(404)
+        except AccountError as exc:
+            return self.send_account_json({"message":str(exc)},409)
+        except (ValueError,KeyError,TypeError,ArithmeticError):
+            return self.send_account_json({"message":"报价或输入无法核实，未生成委托。"},409)
+        return self.send_account_json(result)
 
     def trade_request(self, path):
         from usmart_account import AccountError
@@ -243,7 +282,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         path=unquote(urlsplit(self.path).path)
         if path=="/desk/version":
-            return self.send_account_json({"service":"ky-chart-desk-v1","minute_history":True,"vcp_rules":"v3","order_review":2})
+            return self.send_account_json({"service":"ky-chart-desk-v1","minute_history":True,"vcp_rules":"v3","order_review":2,"rotation":1})
+        if path=="/rotation/state":
+            return self.send_account_json(self.server.rotation.scanner.state())
         if path.startswith('/chart/') and path.count('/')==2:
             try: result=self.server.charts.read(path.rsplit('/',1)[1])
             except ValueError: return self.send_account_json({'status':'unavailable','reason':'无效的股票代码。'},400)
@@ -257,7 +298,11 @@ class Handler(BaseHTTPRequestHandler):
                 reader = calendar_reader()
                 hours = reader(datetime.now(timezone.utc)) if reader else None
                 symbol=path.rsplit("/",1)[1]
-                if strategy=="vcp":
+                if strategy=="chart":
+                    if ticker(symbol)!=symbol:
+                        return self.send_error(404)
+                    result={"report":None}
+                elif strategy=="vcp":
                     result={"vcp":{**self.server.vcp.read(stock_symbol(symbol),calendar_module()),"fee_per_order":ORDER_FEE_USD},"report":None}
                 else:
                     if strategy not in ("intraday","opening0935") or ticker(symbol)!=symbol or (strategy=="opening0935" and symbol not in ("TQQQ","QQQ")):
@@ -286,6 +331,28 @@ class Handler(BaseHTTPRequestHandler):
         self.finish_response(payload)
 
 
+def attach_rotation(server, *, scanner=None, clock=None):
+    from rotation_market import MonthlyScanner, utcnow
+    from rotation_plan import RotationDesk
+    from rotation_reference import MonthlyReference
+    from usmart_account import AccountError
+    calendar = calendar_module()
+    clock = clock or utcnow
+    scanner = scanner or MonthlyScanner(calendar,clock=clock)
+    reference = server.rotation_reference = MonthlyReference(scanner.root)
+    def monthly_reference(selection):
+        try:
+            reference.update(selection,clock())
+        except AccountError:
+            # A corrupt preference cannot suppress otherwise complete rankings.
+            # The protected reference endpoint reports the error and allows replacement.
+            pass
+    scanner.on_ready = monthly_reference
+    server.rotation = RotationDesk(scanner,server.account_monitor,calendar,clock,server.trade_desk.database)
+    server.trade_desk.rotation = server.rotation
+    return scanner
+
+
 if __name__=="__main__":
     from market_charts import MinuteCharts
     from usmart_live import LiveMonitor
@@ -293,11 +360,18 @@ if __name__=="__main__":
     from vcp_watch import VcpWatch
     parser=argparse.ArgumentParser()
     parser.add_argument("--no-browser",action="store_true")
+    parser.add_argument("--check",action="store_true",help="Validate the installed desk offline and exit.")
     parser.add_argument("--port",type=int,default=58964)
     args=parser.parse_args()
-    subprocess.Popen([sys.executable, "-X", "utf8", str(PANEL/"account_history_service.py")],
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if args.check:
+        from rotation_market import current_window, utcnow
+        from rotation_rank import RULES
+        w = current_window(calendar_module(),utcnow())
+        for file in ("/", "/rotation.js","/rotation.css","/terminal.js","/orders.js","/chartdesk.js"):
+            if not FILES[file].is_file():
+                sys.exit("缺少文件 " + file)
+        print(f"月度轮动就绪 · {len(RULES)} 套方案 · {w.month} 信号日 {w.signal} · 首个交易日 {w.first}")
+        sys.exit(0)
     # A legacy desktop may still own the fixed port. Leave it open and reuse the
     # upgraded desk on the maintenance port until the legacy process is closed.
     from urllib.request import urlopen
@@ -308,14 +382,18 @@ if __name__=="__main__":
         try:
             with urlopen(url+"desk/version",timeout=1) as r: version=json.load(r)
         except (OSError,ValueError): free.append(port);continue
-        if isinstance(version,dict) and version.get("service")=="ky-chart-desk-v1" and version.get("vcp_rules")=="v3" and version.get("order_review")==2:
-            if not args.no_browser: webbrowser.open(url+"#signals")
+        if (isinstance(version,dict) and version.get("service")=="ky-chart-desk-v1"
+                and version.get("vcp_rules")=="v3" and version.get("order_review")==2 and version.get("rotation")==1):
+            if not args.no_browser: webbrowser.open(url+"#rotation")
             sys.exit(0)
     for port in free:
         try: instance=ThreadingHTTPServer(("127.0.0.1",port),Handler);break
         except OSError: continue
     else: sys.exit("本机交易台端口被占用，请关闭旧版后重试。")
     with instance as server:
+        subprocess.Popen([sys.executable, "-X", "utf8", str(PANEL/"account_history_service.py")],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         server.account_monitor = LiveMonitor()
         server.trade_desk = TradeDesk()
         server.vcp = VcpWatch()
@@ -326,7 +404,9 @@ if __name__=="__main__":
             signal = server.vcp.read(stock_symbol(order['symbol']), calendar, refresh=refresh)
             return review(server.trade_desk, order, context, signal, server.account_monitor.state(), calendar)
         server.trade_desk.check_vcp = check_vcp
-        url=f"http://127.0.0.1:{server.server_port}/#signals"
+        scanner = attach_rotation(server)
+        scanner.start()
+        url=f"http://127.0.0.1:{server.server_port}/#rotation"
         print(url,flush=True)
         if not args.no_browser:
             webbrowser.open(url)
@@ -335,4 +415,5 @@ if __name__=="__main__":
         except KeyboardInterrupt:
             pass
         finally:
+            scanner.close()
             server.account_monitor.stop()

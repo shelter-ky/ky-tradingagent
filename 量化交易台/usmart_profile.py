@@ -1,6 +1,7 @@
 """Locally saved settings for the HK account dialog, protected by user-scoped Windows DPAPI."""
 import ctypes
 from ctypes import wintypes
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,12 @@ import tempfile
 
 
 FIELDS = ("channel", "public", "private", "login", "region", "password")
+
+
+def ledger_scope(fields):
+    """Match existing journal rows without sharing credentials with the allocator."""
+    keys = [fields.get(k, "") for k in ("channel", "region", "login")]
+    return hashlib.sha256(json.dumps(keys).encode()).hexdigest()
 
 
 class ProfileError(Exception):

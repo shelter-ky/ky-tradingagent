@@ -14,6 +14,25 @@ const state = {day:0,metric:"nav",range:"all",page:0,hover:null,view:"replay"};
 const signalState = {manual:false,payload:null,note:"",sequence:0,request:null,awaitingFirst:false,
   nextBoundary:Infinity,sessionBoundary:Infinity};
 const hosted = location.protocol==="http:" && location.hostname==="127.0.0.1";
+// Reversible desk-only switch. Existing data, CLI rules and saved reports remain intact.
+const archivedStrategies = localStorageFlag("ky-show-archived-strategies");
+function localStorageFlag(key){try{return localStorage.getItem(key)==="1";}catch{return false;}}
+$("toggleArchived").textContent=archivedStrategies?"隐藏旧策略":"恢复旧策略";
+$("toggleArchived").onclick=()=>{
+  try{
+    if(archivedStrategies)localStorage.removeItem("ky-show-archived-strategies");
+    else localStorage.setItem("ky-show-archived-strategies","1");
+    location.reload();
+  }catch{$("toggleArchived").textContent="无法保存设置，请允许本机存储。";}
+};
+if(!archivedStrategies){
+  const replay=$("strategy"),mode=$("signalStrategy");
+  for(const option of [...replay.options])if(!["0","5"].includes(option.value))option.remove();
+  replay.value="0";
+  mode.querySelector('[value="opening0935"]').remove();
+  mode.querySelector('[value="intraday"]').textContent="分钟 K 线";
+  $("signalFile").closest("details").hidden=true;
+}
 let vcpSymbol="";
 function vcpTicker(value){
   const symbol=value.trim().toUpperCase().replace(/\.US$/,"").replace(".","-");
@@ -509,11 +528,15 @@ function renderSignal(){
   $("signalStatus").textContent=waiting;$("signalReason").textContent="";$("signalDetails").replaceChildren();
   const body=$("signalsTable");body.replaceChildren();
   const vcpSelected=$("signalStrategy").value==="vcp";
+  const chartOnly = !archivedStrategies && !vcpSelected;
+  $("signalStatus").closest("section").hidden=chartOnly;
+  $("sellNote").closest(".decision-branches").hidden=chartOnly;
   $("vcpSelect").hidden=!vcpSelected;
   $("signalSymbol").closest("label").hidden=vcpSelected;
   $("vcpRules").hidden=!vcpSelected;
   body.closest(".tablewrap").hidden=vcpSelected;
-  $("forwardRows").closest("section").hidden=vcpSelected;
+  $("forwardRows").closest("section").hidden=vcpSelected||chartOnly;
+  if(chartOnly)return;
   if(vcpSelected){
     const v=signalState.vcp, symbol=vcpSymbol;
     $("signalStatus").textContent=!symbol?"选择要观察的美股":v?.status==="ok"?symbol+" · "+v.state:"等待 "+symbol+" 的 VCP 日线";
@@ -617,14 +640,15 @@ async function refreshSignal(){
   const timeout=setTimeout(()=>request.abort(),30000);
   try{
     const strategy=$("signalStrategy").value;
-    const response=await fetch("/signal/"+encodeURIComponent(symbol)+(strategy==="intraday"?"":"?strategy="+strategy),{cache:"no-store",signal:request.signal});
+    const query=strategy==="intraday"?(archivedStrategies?"":"?strategy=chart"):"?strategy="+strategy;
+    const response=await fetch("/signal/"+encodeURIComponent(symbol)+query,{cache:"no-store",signal:request.signal});
     if(!response.ok)throw Error();
     const result=await response.json();if(serial!==signalState.sequence)return;
     liveHours=result.market_hours||null;
     signalState.vcp=result.vcp?.symbol===symbol||result.vcp?.status==="unavailable"?result.vcp:null;
     signalState.payload=null;
     signalState.awaitingFirst=result.awaiting_first_report===true&&!result.report&&strategy!=="vcp";
-    if(result.report)acceptSignal(result.report);
+    if(result.report && archivedStrategies)acceptSignal(result.report);
     signalState.note=strategy==="vcp"?"Yahoo 美股日线 · 每 10 秒检查面板，收盘日线用于确认形态":result.report||signalState.awaitingFirst?"本地自动读取 · 每 10 秒检查":"本地自动读取 · 未找到该标的已完成的盘中报告";
   }catch{if(serial!==signalState.sequence)return;signalState.payload=null;signalState.vcp=null;signalState.awaitingFirst=false;signalState.note="本轮读取失败，等待下一次刷新。";}
   finally{
@@ -654,6 +678,7 @@ for(const button of document.querySelectorAll("nav button"))button.onclick=()=>{
     const selected=item===button;item.setAttribute("aria-pressed",String(selected));$(item.dataset.view).hidden=!selected;
   }
   if(state.view==="signals"){renderSignal();refreshSignal();}else if(window.chartDesk){window.chartDesk.leave(); if(state.view==="replay")drawChart();}else if(state.view==="replay")drawChart();
+  window.rotationDesk?.navigate(state.view);
 };
 async function syncWatch(){
   if(!hosted)return;
@@ -671,13 +696,15 @@ $("vcpSelect").onsubmit=e=>{
   window.chartDesk?.remember(symbol);autoSignal();syncWatch();
 };
 $("signalSymbol").onchange=()=>{autoSignal();syncWatch();};$("signalStrategy").onchange=()=>{autoSignal();syncWatch();};$("resume").onclick=autoSignal;
-if(["#account","#signals","#trade"].includes(location.hash))document.querySelector('button[data-view="'+location.hash.slice(1)+'"]').click();
+if(["#account","#signals","#trade","#rotation"].includes(location.hash))document.querySelector('button[data-view="'+location.hash.slice(1)+'"]').click();
+else if(hosted && !location.hash && !archivedStrategies)document.querySelector('[data-view="rotation"]').click();
 if(location.hash==="#vcp"){
   $("signalStrategy").value="vcp";
   document.querySelector('button[data-view="signals"]').click();
   if(vcpSymbol)syncWatch();
 }
 $("signalFile").onchange=async event=>{
+  if(!archivedStrategies)return;
   const file=event.target.files[0];if(!file)return;
   supersedeSignalRead();
   const serial=signalState.sequence;signalState.manual=true;signalState.payload=null;
